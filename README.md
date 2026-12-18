@@ -1,12 +1,8 @@
-# rift
-
 <p align="center">
-  <img src="assets/logo.png" alt="RIFT Logo" width="750">
+  <img src="assets/logo.png" alt="OMEN logo" width="240">
 </p>
 
-<p align="center">
-  <b>Reverse-engineering, Inspection & Flow Tracing</b>
-</p>
+<h1 align="center">OMEN</h1>
 
 <p align="center">
   A modern, native Linux debugger built for low-level
