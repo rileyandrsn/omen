@@ -1,6 +1,10 @@
 # Rift Architecture
 
 
+## ELF Reader
+
+Rift supports little-endian x86-64 Linux executables, both regular (ET_EXEC) and position-independent (PIE, typically ET_DYN), using a custom read-only ELF reader. 
+
 
 ## Interface
 
