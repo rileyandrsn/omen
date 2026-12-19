@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="OMEN logo" width="240">
+  <img src="assets/logo.png?v=d0f9301c" alt="OMEN logo" width="240">
 </p>
 
 <h1 align="center">OMEN</h1>
