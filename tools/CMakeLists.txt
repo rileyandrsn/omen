@@ -1,6 +1,6 @@
 add_executable(omen omen.cpp)
 
-target_link_libraries(omen PRIVATE omen::libomen)
+target_link_libraries(omen PRIVATE omen::libomen PkgConfig::libedit)
 
 include(GNUInstallDirs)
 install(
