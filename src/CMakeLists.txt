@@ -1,4 +1,4 @@
-add_library(libomen libomen.cpp)
+add_library(libomen process.cpp)
 add_library(omen::libomen ALIAS libomen)
 
 set_target_properties(
