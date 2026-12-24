@@ -1,6 +1,7 @@
 #ifndef OMEN_PROCESS_HPP
 #define OMEN_PROCESS_HPP
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 
@@ -13,6 +14,15 @@ namespace omen {
         exited,
         terminated
     };
+
+
+    struct stop_reason {
+        stop_reason(int wait_status);
+
+        process_state reason;
+        std::uint8_t info;
+    };
+
 
     class process {
 
@@ -30,7 +40,7 @@ namespace omen {
             static std::unique_ptr<process> attach(pid_t pid);
             
             void resume();
-            void wait_on_signal();
+            stop_reason wait_on_signal();
             pid_t pid() const { return pid_; }
             process_state state() const { return state_; }
 
