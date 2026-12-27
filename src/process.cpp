@@ -1,3 +1,13 @@
+/**
+ * @file process.cpp
+ *
+ * @brief Public interface for managing a Linux tracee process.
+ *
+ * Implements process creation, attachment, execution control,
+ * and lifecycle management.
+ */
+
+
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 
@@ -47,6 +57,10 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path)
     }
 
     std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/true));
+
+    // Because the child previously called PTRACE_TRACEME, a successful 
+    // execlp() results in a SIGTRAP. Wait for the tracee's stop event
+    // before performing debugging operations.
     proc->wait_on_signal();
 
     return proc;
@@ -65,6 +79,9 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
     }
 
     std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/false));
+    
+    // PTRACE_ATTACH sends SIGSTOP. Wait for the tracee's stop event before
+    // performing debugging operations.
     proc->wait_on_signal();
 
     return proc;
@@ -76,7 +93,9 @@ void omen::process::resume()
     if (ptrace(PTRACE_CONT, pid_, nullptr, nullptr) < 0) {
         error::send_errno("Could not resume");
     }
-
+    
+    // Update the tracked state only after PTRACE_CONT successfully 
+    // resumes the tracee to avoid inconsistent state on failure.
     state_ = process_state::running;
 }
 
@@ -85,7 +104,7 @@ omen::stop_reason::stop_reason(int wait_status)
 {
     if (WIFEXITED(wait_status)) {
         reason = process_state::exited;
-        info = WTERMSIG(wait_status);
+        info = WEXITSTATUS(wait_status);
 
     } else if (WIFSIGNALED(wait_status)) {
         reason = process_state::terminated;
