@@ -1,9 +1,14 @@
+/**
+ * @file omen.cpp
+ *
+ * @brief Command-line interface for the OMEN debugger.
+ */
+
+
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 
-#include <cstring>
 #include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -36,6 +41,9 @@ namespace {
 
             case omen::process_state::stopped:
                 std::cout << "stopped with signal " << sigabbrev_np(reason.info);
+                break;
+
+            default:
                 break;
         }
         std::cout << std::endl;
