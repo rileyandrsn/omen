@@ -26,7 +26,7 @@ namespace {
     {
         auto message = prefix + ": " + std::strerror(errno);
 
-        channel.write(reinterpret_cast<std::byte>(message.data()), message.size());
+        channel.write(reinterpret_cast<std::byte*>(message.data()), message.size());
 
         exit(-1);
     }
