@@ -8,14 +8,29 @@
  */
 
 
+#include <cstring>
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
+#include <libomen/pipe.hpp>
 
 #include <cstdlib>
 #include <memory>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+
+namespace {
+
+    void exit_with_perror(omen::pipe& channel, std::string const& prefix)
+    {
+        auto message = prefix + ": " + std::strerror(errno);
+
+        channel.write(reinterpret_cast<std::byte>(message.data()), message.size());
+
+        exit(-1);
+    }
+}
 
 
 omen::process::~process() 
@@ -40,6 +55,9 @@ omen::process::~process()
 
 std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path) 
 {
+
+    pipe channel(/*close_on_exec=*/true);
+
     pid_t pid;
 
     if ((pid = fork()) < 0) {
@@ -47,13 +65,27 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path)
     }
 
     if (pid == 0) {
+
+        channel.close_read(); // child process will not use read end of the pipe.
+
         if (ptrace(PTRACE_TRACEME, NULL, nullptr, nullptr) < 0) {
-            error::send_errno("Tracing failed");
+            exit_with_perror(channel, "Tracing failed"); 
         }
         
         if (execlp(path.c_str(), path.c_str(), nullptr) < 0) {
-            error::send_errno("execlp failed");
+            exit_with_perror(channel, "exec failed");
         }
+
+    }
+
+    channel.close_write(); // parent process will not use write end of the pipe.
+    auto data = channel.read();
+    channel.close_read();
+
+    if (data.size() > 0) {
+        waitpid(pid, nullptr, 0);
+        auto chars = reinterpret_cast<char*>(data.data());
+        error::send(std::string(chars, chars + data.size()));
     }
 
     std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/true));

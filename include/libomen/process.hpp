@@ -167,7 +167,6 @@ namespace omen {
 
         private:
 
-
             /**
              * @brief Initializes a process object.
              *
