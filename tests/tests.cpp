@@ -128,3 +128,17 @@ TEST_CASE("proccess::attach success", "[process]") {
 }
 
 
+/**
+ * @brief Invalid PIDs passed to be attached should fail.
+ *
+ * @test Checks passing an invalid PID to attach should cause an exception.
+ *
+ * @details The REQUIRE_THROWS_AS macro ensures that the given
+ *          expression throws the specified exception.
+ *
+ * @see omen::error()
+ */
+TEST_CASE("process::attach invalid PID", "[process]") {
+    REQUIRE_THROWS_AS(process::attach(0), error);
+}
+
