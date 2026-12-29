@@ -101,13 +101,15 @@ namespace omen {
              * waits for its initial process event.
              *
              * @param[in] path Filesystem path to executable.
+             * @param[in] debug Debug mode.
+             *
              * @return Unique pointer to the process object.
              * @throws omen::error If process creation or initialization fails.
              *
              * @note The launched process is intended to be terminated when
              * its associated process object is destroyed.
              */
-            static std::unique_ptr<process> launch(std::filesystem::path path);
+            static std::unique_ptr<process> launch(std::filesystem::path path, bool debug = true);
 
 
             /**
@@ -173,20 +175,27 @@ namespace omen {
              * @param[in] pid Process identifier of the target process.
              * @param[in] terminate_on_end Whether to terminate the target
              *            process when this object is destroyed.
+             * @param[in] is_attached Whether the debugger is attached to
+             *            the launched process.
              *
              * @note Does not setup the tracing relationship itself.
+             *
              * @see launch()
              * @see attach()
              */
-            process(pid_t pid, bool terminate_on_end)
-                : pid_(pid), terminate_on_end_(terminate_on_end) {}
+            process(pid_t pid, bool terminate_on_end, bool is_attached)
+                : pid_(pid), 
+                  terminate_on_end_(terminate_on_end),
+                  is_attached_(is_attached) {}
 
 
             pid_t pid_ = 0; ///< Target process identifier.
 
             bool terminate_on_end_ = true; ///< Whether to terminate the target upon destruction.
 
-            process_state state_ = process_state::stopped; ///< Most recently recorded execution state
+            bool is_attached_ = true; ///< Whether the debugger is attached to the launched process.
+
+            process_state state_ = process_state::stopped; ///< Most recently recorded execution state.
     
     };
 

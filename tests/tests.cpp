@@ -11,7 +11,9 @@
 
 #include <cerrno>
 #include <signal.h>
+#include <string>
 #include <sys/types.h>
+#include <fstream>
 
 using namespace omen;
 
@@ -26,7 +28,7 @@ namespace {
      *
      * @param[in] pid Process identifier to examine.
      *
-     * @ return true if process exists, false otherwise.
+     * @return true if process exists, false otherwise.
      */
     bool process_exists(pid_t pid)
     {
@@ -34,6 +36,43 @@ namespace {
         
         return ret != -1 && errno != ESRCH; ///< ESRCH: The target process or process group does not exist
     }
+
+
+    /**
+     * @brief Retrieves a process's status.
+     *
+     * Accesses the given process @p pid in the procfs and parses 
+     * the @a stat file to retrieve the process's execution status.
+     *
+     * @param[in] pid Process identifier to examine.
+     *
+     * @return The execution state of the process.
+     * @retval R Running.
+     * @retval S Sleeping in an interruptible wait.
+     * @retval D Waiting in uninterruptible disk sleep.
+     * @retval Z Zombie.
+     * @retval T Stopped on signal, or trace stopped (before Linux 2.6.33).
+     * @retval t Tracing stop (Linux 2.6.33+).
+     * @retval W Paging (before Linux 2.6.0).
+     * @retval X Dead (Linux 2.6.0+).
+     * @retval x Dead (Linux 2.6.33 - 3.13).
+     * @retval K Wakekill (Linux 2.6.33 - 3.13).
+     * @retval W Waking (Linux 2.6.33 - 3.13).
+     * @retval P Parked (Linux 3.9 - 3.13).
+     */
+    char get_process_status(pid_t pid)
+    {
+        std::ifstream stat("/proc/" + std::to_string(pid) + "/stat"); ///< "/proc/<pid>/stat"
+
+        std::string data;
+        std::getline(stat, data);
+
+        auto idx_of_last_parenthesis = data.rfind(')');
+        auto idx_of_status_indicator = idx_of_last_parenthesis + 2;
+
+        return data[idx_of_status_indicator];
+    }
+
 }
 
 
@@ -65,5 +104,101 @@ TEST_CASE("process::launch success", "[process]") {
  */
 TEST_CASE("process::launch no such program", "[process]") {
     REQUIRE_THROWS_AS(process::launch("5c4b0ec057d6b27ecd74f3740dfaf4eb"), error);
+}
+
+
+/**
+ * @brief Process attachment must cause process to go into tracing stop.
+ *
+ * @test Checks that the attached process is in a tracing stop state.
+ *
+ * @details Attaching to a process with PTRACE_ATTACH makes the caller send it a
+ *       `SIGSTOP` signal, so the process should have a @a t (tracing stop) status.
+ *
+ * @see omen::launch()
+ * @see omen::attach()
+ * @see get_process_status()
+ */
+TEST_CASE("proccess::attach success", "[process]") {
+
+    // we want to attach to the process explicitly so we pass false to the
+    // debug argument.
+    auto target = process::launch("targets/run_endlessly", false);
+    auto proc = process::attach(target->pid());
+
+    REQUIRE(get_process_status(target->pid()) == 't');
+}
+
+
+/**
+ * @brief Invalid PIDs passed to be attached should fail.
+ *
+ * @test Checks passing an invalid PID to attach should cause an exception.
+ *
+ * @details The REQUIRE_THROWS_AS macro ensures that the given
+ *          expression throws the specified exception.
+ *
+ * @see omen::attach()
+ * @see omen::error()
+ */
+TEST_CASE("process::attach invalid PID", "[process]") {
+    REQUIRE_THROWS_AS(process::attach(0), error);
+}
+
+
+/**
+ * @brief Processes should be able to be resumed.
+ *
+ * Consists of two test cases that test whether a process is correctly resumed.
+ * Tests in the case of both process launch and process attachment.
+ *
+ * @test Checks that resuming a process appropriately resumes execution.
+ *
+ * @details When a process is resumed, it should be in either of two states:
+ *          - @a R (running)
+ *          - @a S (sleeping)
+ *
+ * @see
+ */
+TEST_CASE("process::resume success", "[process]") {
+{
+    auto proc = process::launch("targets/run_endlessly");
+    proc->resume();
+
+    auto status = get_process_status(proc->pid());
+    auto success = status == 'R' || status == 'S';
+    
+    REQUIRE(success);
+} {
+    auto target = process::launch("targets/run_endlessly", false);
+    auto proc = process::attach(target->pid());
+    proc->resume();
+
+    auto status = get_process_status(proc->pid());
+    auto success = status == 'R' || status == 'S';
+    
+    REQUIRE(success);
+}}
+
+
+/**
+ * @brief Terminated processes should be unable to be resumed.
+ *
+ * @test Launches a process, resumes it, waits for it to terminate,
+ *       then attempts to resume to ensure an exception is thrown.
+ *
+ * @details The REQUIRE_THROWS_AS macro ensures that the given
+ *          expression throws the specified exception.
+ *
+ * @see omen::launch()
+ * @see omen::error()
+ */
+TEST_CASE("process::resume already terminated", "[process]") {
+    auto proc = process::launch("targets/end_immediately");
+    proc->resume();
+
+    proc->wait_on_signal(); // wait for process to terminate
+
+    REQUIRE_THROWS_AS(proc->resume(), error);
 }
 
