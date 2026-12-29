@@ -11,7 +11,9 @@
 
 #include <cerrno>
 #include <signal.h>
+#include <string>
 #include <sys/types.h>
+#include <fstream>
 
 using namespace omen;
 
@@ -34,6 +36,43 @@ namespace {
         
         return ret != -1 && errno != ESRCH; ///< ESRCH: The target process or process group does not exist
     }
+
+
+    /**
+     * @brief Retrieves a process's status.
+     *
+     * Accesses the given process @p pid in the procfs and parses 
+     * the @a stat file to retrieve the process's execution status.
+     *
+     * @param[in] pid Process identifier to examine.
+     *
+     * @return The execution state of the process.
+     * @retval R Running.
+     * @retval S Sleeping in an interruptible wait.
+     * @retval D Waiting in uninterruptible disk sleep.
+     * @retval Z Zombie.
+     * @retval T Stopped on signal, or trace stopped (before Linux 2.6.33).
+     * @retval t Tracing stop (Linux 2.6.33+).
+     * @retval W Paging (before Linux 2.6.0).
+     * @retval X Dead (Linux 2.6.0+).
+     * @retval x Dead (Linux 2.6.33 - 3.13).
+     * @retval K Wakekill (Linux 2.6.33 - 3.13).
+     * @retval W Waking (Linux 2.6.33 - 3.13).
+     * @retval P Parked (Linux 3.9 - 3.13).
+     */
+    char get_process_status(pid_t pid)
+    {
+        std::ifstream stat("/proc/" + std::to_string(pid) + "/stat"); ///< "/proc/<pid>/stat"
+
+        std::string data;
+        std::getline(stat, data);
+
+        auto idx_of_last_parenthesis = data.rfind(')');
+        auto idx_of_status_indicator = idx_of_last_parenthesis + 2;
+
+        return data[idx_of_status_indicator];
+    }
+
 }
 
 
@@ -66,4 +105,26 @@ TEST_CASE("process::launch success", "[process]") {
 TEST_CASE("process::launch no such program", "[process]") {
     REQUIRE_THROWS_AS(process::launch("5c4b0ec057d6b27ecd74f3740dfaf4eb"), error);
 }
+
+
+/**
+ * @brief Process attachment must cause process to go into tracing stop.
+ *
+ * @test Checks that the attached process is in a tracing stop state.
+ *
+ * @details Attaching to a process with PTRACE_ATTACH makes the caller send it a
+ *       `SIGSTOP` signal, so the process should have a @a t (tracing stop) status.
+ *
+ * @see omen::attach()
+ */
+TEST_CASE("proccess::attach success", "[process]") {
+
+    // we want to attach to the process explicitly so we pass false to the
+    // debug argument.
+    auto target = process::launch("targets/run_endlessly", false);
+    auto proc = process::attach(target->pid());
+
+    REQUIRE(get_process_status(target->pid()) == 't');
+}
+
 

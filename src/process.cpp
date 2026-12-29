@@ -37,6 +37,8 @@ omen::process::~process()
 {   
     if (pid_ != 0) {
         int status;
+
+        if(is_attached_) { 
         if (state_ == process_state::running) {
             kill(pid_, SIGSTOP);
             waitpid(pid_, &status, 0);
@@ -44,6 +46,7 @@ omen::process::~process()
 
         ptrace(PTRACE_DETACH, pid_, nullptr, nullptr);
         kill(pid_, SIGCONT);
+        }
 
         if (terminate_on_end_) {
             kill(pid_, SIGKILL);
@@ -53,7 +56,7 @@ omen::process::~process()
 }
 
 
-std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path) 
+std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path, bool debug) 
 {
 
     pipe channel(/*close_on_exec=*/true);
@@ -65,10 +68,9 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path)
     }
 
     if (pid == 0) {
-
         channel.close_read(); // child process will not use read end of the pipe.
 
-        if (ptrace(PTRACE_TRACEME, NULL, nullptr, nullptr) < 0) {
+        if (debug && ptrace(PTRACE_TRACEME, NULL, nullptr, nullptr) < 0) {
             exit_with_perror(channel, "Tracing failed"); 
         }
         
@@ -88,12 +90,13 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path)
         error::send(std::string(chars, chars + data.size()));
     }
 
-    std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/true));
+    std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/true, debug));
 
     // Because the child previously called PTRACE_TRACEME, a successful 
     // execlp() results in a SIGTRAP. Wait for the tracee's stop event
     // before performing debugging operations.
-    proc->wait_on_signal();
+    if (debug)
+        proc->wait_on_signal();
 
     return proc;
 }
@@ -110,7 +113,7 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
         error::send_errno("Could not attach");
     }
 
-    std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/false));
+    std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/false, /*attached=*/true));
     
     // PTRACE_ATTACH sends SIGSTOP. Wait for the tracee's stop event before
     // performing debugging operations.
