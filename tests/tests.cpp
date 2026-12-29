@@ -28,7 +28,7 @@ namespace {
      *
      * @param[in] pid Process identifier to examine.
      *
-     * @ return true if process exists, false otherwise.
+     * @return true if process exists, false otherwise.
      */
     bool process_exists(pid_t pid)
     {
@@ -115,7 +115,9 @@ TEST_CASE("process::launch no such program", "[process]") {
  * @details Attaching to a process with PTRACE_ATTACH makes the caller send it a
  *       `SIGSTOP` signal, so the process should have a @a t (tracing stop) status.
  *
+ * @see omen::launch()
  * @see omen::attach()
+ * @see get_process_status()
  */
 TEST_CASE("proccess::attach success", "[process]") {
 
@@ -136,9 +138,47 @@ TEST_CASE("proccess::attach success", "[process]") {
  * @details The REQUIRE_THROWS_AS macro ensures that the given
  *          expression throws the specified exception.
  *
+ * @see omen::attach()
  * @see omen::error()
  */
 TEST_CASE("process::attach invalid PID", "[process]") {
     REQUIRE_THROWS_AS(process::attach(0), error);
 }
+
+
+/**
+ * @brief Processes should be able to be resumed.
+ *
+ * Consists of two test cases that test whether a process is correctly resumed.
+ * Tests in the case of both process launch and process attachment.
+ *
+ * @test Checks that resuming a process appropriately resumes execution.
+ *
+ * @details When a process is resumed, it should be in either of two states:
+ *          - @a R (running)
+ *          - @a S (sleeping)
+ *
+ * @see
+ */
+TEST_CASE("process::resume success", "[process]") {
+{
+    auto proc = process::launch("targets/run_endlessly");
+    proc->resume();
+
+    auto status = get_process_status(proc->pid());
+    auto success = status == 'R' || status == 'S';
+    
+    REQUIRE(success);
+} {
+    auto target = process::launch("targets/run_endlessly", false);
+    auto proc = process::attach(target->pid());
+    proc->resume();
+
+    auto status = get_process_status(proc->pid());
+    auto success = status == 'R' || status == 'S';
+    
+    REQUIRE(success);
+}
+}
+
 
