@@ -178,7 +178,27 @@ TEST_CASE("process::resume success", "[process]") {
     auto success = status == 'R' || status == 'S';
     
     REQUIRE(success);
-}
-}
+}}
 
+
+/**
+ * @brief Terminated processes should be unable to be resumed.
+ *
+ * @test Launches a process, resumes it, waits for it to terminate,
+ *       then attempts to resume to ensure an exception is thrown.
+ *
+ * @details The REQUIRE_THROWS_AS macro ensures that the given
+ *          expression throws the specified exception.
+ *
+ * @see omen::launch()
+ * @see omen::error()
+ */
+TEST_CASE("process::resume already terminated", "[process]") {
+    auto proc = process::launch("targets/end_immediately");
+    proc->resume();
+
+    proc->wait_on_signal(); // wait for process to terminate
+
+    REQUIRE_THROWS_AS(proc->resume(), error);
+}
 
