@@ -23,7 +23,7 @@ namespace omen {
      * @brief Defines omen::error, an exception derived from std::runtime_error. 
      *
      * Errors are thrown through send(), which takes a message, or
-     * send_errno(), which appends the sterror text for an erro to a prefix.
+     * send_errno(), which appends the strerror text for an errno to a prefix.
      */
     class error: public std::runtime_error {
 
@@ -43,7 +43,7 @@ namespace omen {
         /**
          * @brief Throws an OMEN error containing the reported errno message.
          *
-         * @param[in] what Descriptive error message.
+         * @param[in] prefix Descriptive error message.
          *
          * @throws omen::error Always.
          *

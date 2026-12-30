@@ -90,6 +90,13 @@ namespace omen {
              *
              * Detaches from traced process, and terminates it if @p terminate_on_end_
              * is enabled. Otherwise, the process is allowed to continue execution.
+             *
+             * @details The deconstructor performs the following actions depending on
+             *          the state of the tracee:
+             *          - If the tracee is running: sends `SIGSTOP` and wait
+             *          - PTRACE_DETATCH ends tracing
+             *          - Sends `SIGCONT` to ensure process isn't left stopped
+             *          - If OMEN launched it, sends `SIGKILL` and reaps it
              */
             ~process();
 
@@ -148,6 +155,12 @@ namespace omen {
              *
              * @return Decoded stop_reason object for the process event.
              * @throws omen::error If waitpid() fails.
+             *
+             * @details @c waitpid() blocks until the tracee changes state, then
+             *          packs the result into an integer. @p stop_reason unpacks it:
+             *          - WIFEXITED: exited normally, info holds the exit code
+             *          - WIFSIGNALED: killed by a signal, info holds the signal number
+             *          - WIFSTOPPED: paused, still alive, info holds the signal number
              */
             stop_reason wait_on_signal();
 

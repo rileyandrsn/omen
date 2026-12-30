@@ -70,10 +70,13 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path,
     if (pid == 0) {
         channel.close_read(); // child process will not use read end of the pipe.
 
+        // With debug = false, the child skips PTRACE_TRACEME and just runs.
+        // The tests use this to get a process to attach to.
         if (debug && ptrace(PTRACE_TRACEME, NULL, nullptr, nullptr) < 0) {
             exit_with_perror(channel, "Tracing failed"); 
         }
-        
+       
+        // execlp enables searching PATH for a target program.
         if (execlp(path.c_str(), path.c_str(), nullptr) < 0) {
             exit_with_perror(channel, "exec failed");
         }
@@ -113,6 +116,7 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
         error::send_errno("Could not attach");
     }
 
+    // terminate_on_end is passed as false because OMEN didn't start this pocess.
     std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/false, /*attached=*/true));
     
     // PTRACE_ATTACH sends SIGSTOP. Wait for the tracee's stop event before
@@ -125,7 +129,7 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
 
 void omen::process::resume()
 {
-    if (ptrace(PTRACE_CONT, pid_, nullptr, nullptr) < 0) {
+    if (ptrace(PTRACE_CONT, pid_, nullptr, nullptr) < 0) { // FIXME: passing nullptr(0) as the last argument swallows signals
         error::send_errno("Could not resume");
     }
     

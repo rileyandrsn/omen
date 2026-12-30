@@ -1,16 +1,43 @@
 # OMEN Architecture
 
 
-## ELF Reader
+# Process
 
-OMEN supports little-endian x86-64 Linux executables, both regular (ET_EXEC) and position-independent (PIE, typically ET_DYN), using a custom read-only ELF reader.
+The process class controls the process being debugged (the "tracee"). This class contains the necessary methods for initiating debugging on a process, by launching it or attaching to it, and a variety of other methods for interacting with the process to perform actions such as resuming execution.
+
+## Process Debugging
+
+OMEN supports two methods to debug a process.
+
+### Process Launching
+
+```
+omen /path/to/target/file
+```
+
+OMEN is able to launch a process to be debugged, provided a valid filesystem path to the target debuggee process, or the provided target existing in PATH. 
+
+### Process Attachment
+
+```
+omen -p <pid>
+```
+
+OMEN can attach to an existing process by passing in the target process's process identifier with the `-p` command-line argument.
+
+
+#### Pipe
+
+The pipe class is an RAII wrapper utilized for interprocess communication between the parent and child process when a program is launched. The purpose of this class is to enable the child process to communicate startup errors to the parent process. After the parent process forks, the child process is a separate process with its own copy of memory. Therefore, if either the ptrace or execlp call fails, throwing an exception would only affect the child's copy of OMEN, thus the parent would never see it. The pipe facilitates a unidirectional channel from the child to the parent process to communicate any errors. 
 
 
 ## Interface
 
-OMEN uses `ncursesw` for its full-screen Linux TUI.
+NOTE: The interface of OMEN will remain a prototype until the primary features of OMEN have been completed.
 
+### Executable
 
+The executable file that launches OMEN is located at `tools/omen.cpp`. This program parses arguments, reads commands, calls libomen, and prints results.
 
 ### Prompt / Output Pane
 
@@ -165,3 +192,6 @@ By default, the view follows `$rsp` and places it at the top of the pane after e
 Switching threads resets the view to the newly selected thread's current `$rsp` at the top of the pane and resumes following it. This also applies when switching back to a previously viewed thread.
 
 
+## Error / Exception Handling
+
+OMEN uses a custom runtime exception class defined in `error.hpp` and derived from `std::runtime_error`. This class provides two methods that enable exception throwing. First is `send()` which throws an error with a specified message. This method is for problems that OMEN detects itself, where the kernel hasn't reported anything. Second is `send_errno()` which is used for failed system calls. They typically return -1 and store the reason in `errno`, which is turned into text.
