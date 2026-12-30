@@ -209,7 +209,8 @@ namespace omen {
             bool is_attached_ = true; ///< Whether the debugger is attached to the launched process.
 
             process_state state_ = process_state::stopped; ///< Most recently recorded execution state.
-    
+   
+            int pending_signal_ = 0; ///< Signal to deliver on the next resume, or 0.
     };
 
 }

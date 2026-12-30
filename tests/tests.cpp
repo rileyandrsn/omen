@@ -202,3 +202,34 @@ TEST_CASE("process::resume already terminated", "[process]") {
     REQUIRE_THROWS_AS(proc->resume(), error);
 }
 
+
+/**
+ * @brief Signals that stop a process should be delivered when it is resumed.
+ *
+ * @test Launches a process that causes a segmentation fault, checks that it
+ *       stops with `SIGSEGV`, then resumes it and checks that `SIGSEGV`
+ *       terminates it.
+ *
+ * @details A traced process stops before a signal is delivered to it. If the
+ *          signal is not passed on when resuming, the faulting instruction is
+ *          executed again and the process stops with `SIGSEGV` indefinitely.
+ *
+ * @see omen::process::launch()
+ * @see omen::process::resume()
+ * @see omen::process::wait_on_signal()
+ */
+TEST_CASE("process::resume delivers pending signal", "[process]") {
+    auto proc = process::launch("targets/segfault");
+
+    proc->resume();
+    auto first = proc->wait_on_signal(); // stopped before SIGSEGV is delivered
+
+    REQUIRE(first.reason == process_state::stopped);
+    REQUIRE(first.info == SIGSEGV);
+
+    proc->resume();
+    auto second = proc->wait_on_signal(); // SIGSEGV is delivered
+
+    REQUIRE(second.reason == process_state::terminated);
+    REQUIRE(second.info == SIGSEGV);
+}

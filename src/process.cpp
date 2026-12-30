@@ -44,7 +44,10 @@ omen::process::~process()
             waitpid(pid_, &status, 0);
         }
 
-        ptrace(PTRACE_DETACH, pid_, nullptr, nullptr);
+        ptrace(PTRACE_DETACH,
+                pid_,
+                nullptr,
+                static_cast<long>(pending_signal_));
         kill(pid_, SIGCONT);
         }
 
@@ -123,15 +126,23 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
     // performing debugging operations.
     proc->wait_on_signal();
 
+    // discard the SIGSTOP caused by PTRACE_ATTACH
+    proc->pending_signal_ = 0;
+
     return proc;
 }
 
 
 void omen::process::resume()
 {
-    if (ptrace(PTRACE_CONT, pid_, nullptr, nullptr) < 0) { // FIXME: passing nullptr(0) as the last argument swallows signals
+    if (ptrace(PTRACE_CONT,
+                pid_,
+                nullptr,
+                static_cast<long>(pending_signal_)) < 0) {
         error::send_errno("Could not resume");
     }
+
+    pending_signal_ = 0;
     
     // Update the tracked state only after PTRACE_CONT successfully 
     // resumes the tracee to avoid inconsistent state on failure.
@@ -167,6 +178,13 @@ omen::stop_reason omen::process::wait_on_signal()
 
     stop_reason reason(wait_status);
     state_ = reason.reason;
+
+    // wait_on_signal() learns which signal arrived, but resume() needs it later, so
+    // the process must remember it.
+    // Not every stop signal should be forwarded, such as SIGTRAP, as it's used in debugging.
+    bool forward = reason.reason == process_state::stopped && reason.info != SIGTRAP;
+    pending_signal_ = forward ? reason.info : 0;
+
     return reason;
 
 }
