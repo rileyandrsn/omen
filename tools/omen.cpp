@@ -25,6 +25,7 @@
 #include <vector>
 #include <cstring>
 #include <csignal>
+#include <cerrno>
 
 
 namespace {
@@ -37,10 +38,14 @@ namespace {
 
     void handle_sigint(int) 
     {
+        // kill() may change errno, which the main code may be about to read.
+        int saved_errno = errno; 
         interrupted = 1;
 
         if (interrupt_pid != 0)
             kill(interrupt_pid, SIGINT);
+
+        errno = saved_errno;
     }
 
     std::string signal_name(int signal) {
@@ -164,6 +169,7 @@ namespace {
     {
         while (true) {
             interrupted = 0;
+            interrupt_pid = 0;
             char* line = readline("omen> ");
 
             if (line == nullptr) {
