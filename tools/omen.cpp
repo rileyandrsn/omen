@@ -5,7 +5,6 @@
  */
 
 
-
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 
@@ -25,9 +24,19 @@
 #include <system_error>
 #include <vector>
 #include <cstring>
+#include <csignal>
 
 
 namespace {
+
+    // PID to interrupt on CTRL+C, or 0 if there's nothing for the handler to do.
+    volatile std::sig_atomic_t interrupt_pid = 0;
+
+    void handle_sigint(int) 
+    {
+        if (interrupt_pid != 0)
+            kill(interrupt_pid, SIGINT);
+    }
 
     std::string signal_name(int signal) {
         const char* name = sigabbrev_np(signal);
@@ -131,8 +140,14 @@ namespace {
         auto command = args[0];
 
         if (is_prefix(command, "continue")) {
+            // The terminal already sends SIGINT to targets in OMEN's process group.
+            bool same_group = getpgid(process->pid()) == getpgrp();
+            interrupt_pid = same_group ? 0 : process->pid();
+
             process->resume();
             auto reason = process->wait_on_signal();
+            interrupt_pid = 0;
+
             print_stop_reason(*process, reason);
         } else {
             std::cerr << "Unknown command\n";
@@ -186,6 +201,11 @@ int main(int argc, char **argv)
             print_usage(std::cerr);
             return EXIT_FAILURE;
         }
+
+        struct sigaction action {};
+        action.sa_handler = handle_sigint;
+        action.sa_flags = SA_RESTART;
+        sigaction(SIGINT, &action, nullptr);
 
         main_loop(process);
 

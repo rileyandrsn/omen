@@ -8,6 +8,7 @@
  */
 
 
+#include <csignal>
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 #include <libomen/pipe.hpp>
@@ -197,8 +198,10 @@ omen::stop_reason omen::process::wait_on_signal()
 
     // wait_on_signal() learns which signal arrived, but resume() needs it later, so
     // the process must remember it.
-    // Not every stop signal should be forwarded, such as SIGTRAP, as it's used in debugging.
-    bool forward = reason.reason == process_state::stopped && reason.info != SIGTRAP;
+    // Not every stop signal should be forwarded, such as SIGTRAP and SIGINT.
+    bool forward = reason.reason == process_state::stopped 
+        && reason.info != SIGTRAP 
+        && reason.info != SIGINT;
     pending_signal_ = forward ? reason.info : 0;
 
     return reason;
