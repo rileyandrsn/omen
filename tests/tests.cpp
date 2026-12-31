@@ -6,12 +6,16 @@
 
 
 #include <libomen/process.hpp>
+#include <libomen/pipe.hpp>
 #include <libomen/error.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cerrno>
+#include <chrono>
+#include <cstddef>
 #include <signal.h>
 #include <string>
+#include <thread>
 #include <sys/types.h>
 #include <fstream>
 
@@ -22,7 +26,7 @@ namespace {
     /**
      * @brief Determines whether a process exists.
      *
-     * Uses kill with the signal number 0, which sends no signal
+     * Uses kill() with the signal number 0, which sends no signal
      * to the process, but checks the existence and permissions
      * of a process.
      *
@@ -34,19 +38,20 @@ namespace {
     {
         auto ret = kill(pid, 0);
         
-        return ret != -1 && errno != ESRCH; ///< ESRCH: The target process or process group does not exist
+        return ret == 0 || errno == EPERM;
     }
 
 
     /**
      * @brief Retrieves a process's status.
      *
-     * Accesses the given process @p pid in the procfs and parses 
-     * the @a stat file to retrieve the process's execution status.
+     * Accesses the given process @p pid in the procfs and parses
+     * the `stat` file to retrieve the process's execution status.
      *
      * @param[in] pid Process identifier to examine.
      *
      * @return The execution state of the process.
+     * @retval \0 The process no longer exists.
      * @retval R Running.
      * @retval S Sleeping in an interruptible wait.
      * @retval D Waiting in uninterruptible disk sleep.
@@ -62,24 +67,57 @@ namespace {
      */
     char get_process_status(pid_t pid)
     {
-        std::ifstream stat("/proc/" + std::to_string(pid) + "/stat"); ///< "/proc/<pid>/stat"
+        std::ifstream stat("/proc/" + std::to_string(pid) + "/stat"); // "/proc/<pid>/stat".
 
         std::string data;
         std::getline(stat, data);
 
         auto idx_of_last_parenthesis = data.rfind(')');
+        if (idx_of_last_parenthesis == std::string::npos)
+            return '\0'; // The process no longer exists.
+
         auto idx_of_status_indicator = idx_of_last_parenthesis + 2;
 
         return data[idx_of_status_indicator];
+    }
+
+
+    /**
+     * @brief Waits until the run_endlessly target has finished starting.
+     *
+     * @details launch() can return just before the target has finished starting.
+     *          Attaching at that moment stops the target an extra time, so tests
+     *          must wait before attaching. The target renames itself to `ready`
+     *          at the start of main(), which can be read from the procfs.
+     *
+     * @param[in] pid Process identifier of the target.
+     *
+     * @return true if the target started, false if it didn't within 5 seconds.
+     */
+    bool wait_until_started(pid_t pid)
+    {
+        for (int attempt = 0; attempt < 5000; ++attempt) {
+            std::ifstream comm("/proc/" + std::to_string(pid) + "/comm"); // "/proc/<pid>/comm".
+
+            std::string name;
+            std::getline(comm, name);
+
+            if (name == "ready")
+                return true;
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        return false;
     }
 
 }
 
 
 /**
- * @brief Process successfully launches and is determined to exist. 
+ * @brief Process successfully launches and is determined to exist.
  *
- * @test Launches the yes Linux program and checks whether it exists. 
+ * @test Launches the `yes` Linux program and checks whether it exists.
  *
  * @see omen::process::launch()
  * @see process_exists()
@@ -96,11 +134,11 @@ TEST_CASE("process::launch success", "[process]") {
  * @test Checks that launching a process with an invalid path
  *       appropriately throws omen::error.
  *
- * @details The REQUIRE_THROWS_AS macro ensures that the given
+ * @details The `REQUIRE_THROWS_AS` macro ensures that the given
  *          expression throws the specified exception.
  *
- * @see omen::launch()
- * @see omen::error()
+ * @see omen::process::launch()
+ * @see omen::error
  */
 TEST_CASE("process::launch no such program", "[process]") {
     REQUIRE_THROWS_AS(process::launch("5c4b0ec057d6b27ecd74f3740dfaf4eb"), error);
@@ -112,18 +150,20 @@ TEST_CASE("process::launch no such program", "[process]") {
  *
  * @test Checks that the attached process is in a tracing stop state.
  *
- * @details Attaching to a process with PTRACE_ATTACH makes the caller send it a
- *       `SIGSTOP` signal, so the process should have a @a t (tracing stop) status.
+ * @details Attaching to a process with `PTRACE_ATTACH` makes the caller send it a
+ *          `SIGSTOP` signal, so the process should have a `t` (tracing stop) status.
  *
- * @see omen::launch()
- * @see omen::attach()
+ * @see omen::process::launch()
+ * @see omen::process::attach()
  * @see get_process_status()
  */
 TEST_CASE("proccess::attach success", "[process]") {
 
-    // we want to attach to the process explicitly so we pass false to the
+    // We want to attach to the process explicitly so we pass false to the
     // debug argument.
     auto target = process::launch("targets/run_endlessly", false);
+    REQUIRE(wait_until_started(target->pid()));
+
     auto proc = process::attach(target->pid());
 
     REQUIRE(get_process_status(target->pid()) == 't');
@@ -135,11 +175,11 @@ TEST_CASE("proccess::attach success", "[process]") {
  *
  * @test Checks passing an invalid PID to attach should cause an exception.
  *
- * @details The REQUIRE_THROWS_AS macro ensures that the given
+ * @details The `REQUIRE_THROWS_AS` macro ensures that the given
  *          expression throws the specified exception.
  *
- * @see omen::attach()
- * @see omen::error()
+ * @see omen::process::attach()
+ * @see omen::error
  */
 TEST_CASE("process::attach invalid PID", "[process]") {
     REQUIRE_THROWS_AS(process::attach(0), error);
@@ -155,10 +195,10 @@ TEST_CASE("process::attach invalid PID", "[process]") {
  * @test Checks that resuming a process appropriately resumes execution.
  *
  * @details When a process is resumed, it should be in either of two states:
- *          - @a R (running)
- *          - @a S (sleeping)
+ *          - `R` (running).
+ *          - `S` (sleeping).
  *
- * @see
+ * @see omen::process::launch()
  */
 TEST_CASE("process::resume success", "[process]") {
 {
@@ -171,6 +211,8 @@ TEST_CASE("process::resume success", "[process]") {
     REQUIRE(success);
 } {
     auto target = process::launch("targets/run_endlessly", false);
+    REQUIRE(wait_until_started(target->pid()));
+
     auto proc = process::attach(target->pid());
     proc->resume();
 
@@ -187,18 +229,77 @@ TEST_CASE("process::resume success", "[process]") {
  * @test Launches a process, resumes it, waits for it to terminate,
  *       then attempts to resume to ensure an exception is thrown.
  *
- * @details The REQUIRE_THROWS_AS macro ensures that the given
+ * @details The `REQUIRE_THROWS_AS` macro ensures that the given
  *          expression throws the specified exception.
  *
- * @see omen::launch()
- * @see omen::error()
+ * @see omen::process::launch()
+ * @see omen::error
  */
 TEST_CASE("process::resume already terminated", "[process]") {
     auto proc = process::launch("targets/end_immediately");
     proc->resume();
 
-    proc->wait_on_signal(); // wait for process to terminate
+    proc->wait_on_signal(); // Wait for process to terminate.
 
     REQUIRE_THROWS_AS(proc->resume(), error);
 }
 
+
+/**
+ * @brief Signals that stop a process should be delivered when it is resumed.
+ *
+ * @test Launches a process that causes a segmentation fault, checks that it
+ *       stops with `SIGSEGV`, then resumes it and checks that `SIGSEGV`
+ *       terminates it.
+ *
+ * @details A traced process stops before a signal is delivered to it. If the
+ *          signal is not passed on when resuming, the faulting instruction is
+ *          executed again and the process stops with `SIGSEGV` indefinitely.
+ *
+ * @see omen::process::launch()
+ * @see omen::process::resume()
+ * @see omen::process::wait_on_signal()
+ */
+TEST_CASE("process::resume delivers pending signal", "[process]") {
+    auto proc = process::launch("targets/segfault");
+
+    proc->resume();
+    auto first = proc->wait_on_signal(); // Stopped before SIGSEGV is delivered.
+
+    REQUIRE(first.reason == process_state::stopped);
+    REQUIRE(first.info == SIGSEGV);
+
+    proc->resume();
+    auto second = proc->wait_on_signal(); // SIGSEGV is delivered.
+
+    REQUIRE(second.reason == process_state::terminated);
+    REQUIRE(second.info == SIGSEGV);
+}
+
+
+/**
+ * @brief Data written to a pipe should be read back unchanged.
+ *
+ * @test Writes a message to a pipe, closes the write end, then checks that
+ *       the same message is read back, followed by end-of-file.
+ *
+ * @details Once the write end is closed and the pipe is empty, read() returns
+ *          an empty vector. process::launch() relies on this to determine
+ *          that the target program was executed successfully.
+ *
+ * @see omen::pipe::write()
+ * @see omen::pipe::read()
+ */
+TEST_CASE("pipe::write then pipe::read", "[pipe]") {
+    omen::pipe channel(/*close_on_exec=*/true);
+    std::string message = "Hello, OMEN!";
+
+    channel.write(reinterpret_cast<std::byte*>(message.data()), message.size());
+    channel.close_write(); // Without this, the second read would block.
+
+    auto data = channel.read();
+    std::string received(reinterpret_cast<char*>(data.data()), data.size());
+
+    REQUIRE(received == message);
+    REQUIRE(channel.read().empty());
+}

@@ -19,8 +19,8 @@
 namespace omen {
 
 
-    /** 
-     * @brief Defines omen::error, an exception derived from std::runtime_error. 
+    /**
+     * @brief Defines omen::error, an exception derived from std::runtime_error.
      *
      * Errors are thrown through send(), which takes a message, or
      * send_errno(), which appends the strerror text for an errno to a prefix.

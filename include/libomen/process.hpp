@@ -23,10 +23,10 @@ namespace omen {
     /**
      * @brief Defines the possible states of a process.
      *
-     * - stopped: process execution is suspended.
-     * - running: process is currently executing.
-     * - exited: process has completed through an exit mechanism.
-     * - terminated: process has been killed by a signal.
+     * - stopped: Process execution is suspended.
+     * - running: Process is currently executing.
+     * - exited: Process has completed through an exit mechanism.
+     * - terminated: Process has been killed by a signal.
      */
     enum class process_state {
         stopped,
@@ -51,14 +51,15 @@ namespace omen {
          * @param[in] wait_status Status returned through waitpid().
          *
          * @throws omen::error If waitpid() fails.
-         * @see process::wait_on_signal()
+         *
+         * @see omen::process::wait_on_signal()
          */
         stop_reason(int wait_status);
 
         process_state reason; ///< Resulting process state.
 
         /**
-         * @brief Exit code or signal number, depending on @p reason. 
+         * @brief Exit code or signal number, depending on `reason`.
          *
          * - exited: Process exit code.
          * - terminated: Terminating signal number.
@@ -72,31 +73,29 @@ namespace omen {
      * @brief Represents a Linux process being traced by OMEN.
      *
      * Provides interfaces for launching, attaching a traced process, and
-     * controlling it's execution. 
+     * controlling its execution.
      *
-     * Process objects are non-copyable and must be created through the 
+     * Process objects are non-copyable and must be created through the
      * launch() or attach() factory methods.
      */
     class process {
 
         public:
 
-            process() = delete; // disable default constructor
-            process(const process&) = delete; // disable copy constructor
-            process& operator=(const process&) = delete; // disable copy assignment
+            process() = delete; // Disable default constructor.
+            process(const process&) = delete; // Disable copy constructor.
+            process& operator=(const process&) = delete; // Disable copy assignment.
 
             /**
              * @brief Destructor to clean up associated process.
              *
-             * Detaches from traced process, and terminates it if @p terminate_on_end_
-             * is enabled. Otherwise, the process is allowed to continue execution.
-             *
-             * @details The deconstructor performs the following actions depending on
-             *          the state of the tracee:
-             *          - If the tracee is running: sends `SIGSTOP` and wait
-             *          - PTRACE_DETATCH ends tracing
-             *          - Sends `SIGCONT` to ensure process isn't left stopped
-             *          - If OMEN launched it, sends `SIGKILL` and reaps it
+             * @details The deconstructor performs the following actions:
+             *          - If the process has already ended: do nothing.
+             *          - If OMEN launched it: Sends `SIGKILL` and reaps
+             *            it, without letting it run again.
+             *          - If OMEN attached to it: Stops it if it is running,
+             *            detaches with `PTRACE_DETACH`, then sends `SIGCONT`
+             *            so it isn't left stopped.
              */
             ~process();
 
@@ -111,10 +110,11 @@ namespace omen {
              * @param[in] debug Debug mode.
              *
              * @return Unique pointer to the process object.
+             *
              * @throws omen::error If process creation or initialization fails.
              *
              * @note The launched process is intended to be terminated when
-             * its associated process object is destroyed.
+             *       its associated process object is destroyed.
              */
             static std::unique_ptr<process> launch(std::filesystem::path path, bool debug = true);
 
@@ -126,11 +126,13 @@ namespace omen {
              * and waits for its initial process event.
              *
              * @param[in] pid Process identifier of the target process.
+             *
              * @return Unique pointer to the process object.
+             *
              * @throws omen::error If the PID is invalid or attachment fails.
              *
-             * @note The attached process is intended to remain alive when 
-             * its associated process object is destroyed.
+             * @note The attached process is intended to remain alive when
+             *       its associated process object is destroyed.
              */
             static std::unique_ptr<process> attach(pid_t pid);
            
@@ -142,6 +144,7 @@ namespace omen {
              * successfully resuming execution.
              *
              * @pre The process is in a ptrace-stop.
+             *
              * @throws omen::error If process is unable to be resumed.
              */
             void resume();
@@ -151,23 +154,24 @@ namespace omen {
              * @brief Waits for a reportable process event.
              *
              * Blocks until the process stops, exits normally, or is terminated
-             * by a signal. Creates a corresponding @p stop_reason object.
+             * by a signal. Creates a corresponding stop_reason object.
+             *
+             * @details waitpid() blocks until the tracee changes state, then
+             *          packs the result into an integer. stop_reason unpacks it:
+             *          - `WIFEXITED`: Exited normally, `info` holds the exit code.
+             *          - `WIFSIGNALED`: Killed by a signal, `info` holds the signal number.
+             *          - `WIFSTOPPED`: Paused, still alive, `info` holds the signal number.
              *
              * @return Decoded stop_reason object for the process event.
-             * @throws omen::error If waitpid() fails.
              *
-             * @details @c waitpid() blocks until the tracee changes state, then
-             *          packs the result into an integer. @p stop_reason unpacks it:
-             *          - WIFEXITED: exited normally, info holds the exit code
-             *          - WIFSIGNALED: killed by a signal, info holds the signal number
-             *          - WIFSTOPPED: paused, still alive, info holds the signal number
+             * @throws omen::error If waitpid() fails.
              */
             stop_reason wait_on_signal();
 
             
             /**
              * @brief Retrieves the associated process's identifier.
-             * 
+             *
              * @return PID associated with the process object.
              */
             pid_t pid() const { return pid_; }
@@ -187,19 +191,22 @@ namespace omen {
              *
              * @param[in] pid Process identifier of the target process.
              * @param[in] terminate_on_end Whether to terminate the target
-             *            process when this object is destroyed.
+             *                             process when this object is destroyed.
              * @param[in] is_attached Whether the debugger is attached to
-             *            the launched process.
+             *                        the launched process.
              *
-             * @note Does not setup the tracing relationship itself.
+             * @note Does not set up the tracing relationship itself.
              *
-             * @see launch()
-             * @see attach()
+             * @see omen::process::launch()
+             * @see omen::process::attach()
              */
             process(pid_t pid, bool terminate_on_end, bool is_attached)
                 : pid_(pid), 
                   terminate_on_end_(terminate_on_end),
-                  is_attached_(is_attached) {}
+                  is_attached_(is_attached),
+                  state_(is_attached_ ? process_state::stopped
+                                      : process_state::running)
+        {}
 
 
             pid_t pid_ = 0; ///< Target process identifier.
@@ -209,7 +216,8 @@ namespace omen {
             bool is_attached_ = true; ///< Whether the debugger is attached to the launched process.
 
             process_state state_ = process_state::stopped; ///< Most recently recorded execution state.
-    
+   
+            int pending_signal_ = 0; ///< Signal to deliver on the next resume, or 0.
     };
 
 }

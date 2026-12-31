@@ -8,7 +8,7 @@
  */
 
 
-#include <cstring>
+#include <csignal>
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 #include <libomen/pipe.hpp>
@@ -18,6 +18,7 @@
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <cstring>
 
 
 namespace {
@@ -28,29 +29,43 @@ namespace {
 
         channel.write(reinterpret_cast<std::byte*>(message.data()), message.size());
 
-        exit(-1);
+        _exit(-1); // Skip the parent's cleanup: this only runs in the forked child.
     }
 }
 
 
 omen::process::~process() 
 {   
+    // The PID may have been reused once the process has ended, so don't signal it.
+    if (state_ == process_state::exited || state_ == process_state::terminated)
+        return;
+
+
     if (pid_ != 0) {
         int status;
 
-        if(is_attached_) { 
-        if (state_ == process_state::running) {
-            kill(pid_, SIGSTOP);
-            waitpid(pid_, &status, 0);
-        }
-
-        ptrace(PTRACE_DETACH, pid_, nullptr, nullptr);
-        kill(pid_, SIGCONT);
-        }
-
+        // OMEN launched this process, so kill it without letting it run again.
         if (terminate_on_end_) {
             kill(pid_, SIGKILL);
             waitpid(pid_, &status, 0);
+            return;
+        }
+
+        if(is_attached_) { 
+            if (state_ == process_state::running) {
+                kill(pid_, SIGSTOP);
+                waitpid(pid_, &status, 0);
+
+                // Process ended before it could be stopped, and waitpid just reaped it.
+                if (WIFEXITED(status) || WIFSIGNALED(status))
+                    return;
+            }
+
+            // PTRACE_DETACH only works on a stopped process.
+            ptrace(PTRACE_DETACH, pid_, nullptr,
+                   static_cast<long>(pending_signal_));
+
+            kill(pid_, SIGCONT);
         }
     }
 }
@@ -68,7 +83,7 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path,
     }
 
     if (pid == 0) {
-        channel.close_read(); // child process will not use read end of the pipe.
+        channel.close_read(); // Child process will not use read end of the pipe.
 
         // With debug = false, the child skips PTRACE_TRACEME and just runs.
         // The tests use this to get a process to attach to.
@@ -76,14 +91,14 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path,
             exit_with_perror(channel, "Tracing failed"); 
         }
        
-        // execlp enables searching PATH for a target program.
+        // execlp() enables searching PATH for a target program.
         if (execlp(path.c_str(), path.c_str(), nullptr) < 0) {
             exit_with_perror(channel, "exec failed");
         }
 
     }
 
-    channel.close_write(); // parent process will not use write end of the pipe.
+    channel.close_write(); // Parent process will not use write end of the pipe.
     auto data = channel.read();
     channel.close_read();
 
@@ -95,12 +110,19 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path,
 
     std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/true, debug));
 
-    // Because the child previously called PTRACE_TRACEME, a successful 
+    // Because the child previously called PTRACE_TRACEME, a successful
     // execlp() results in a SIGTRAP. Wait for the tracee's stop event
     // before performing debugging operations.
-    if (debug)
+    if (debug) {
         proc->wait_on_signal();
 
+        // If OMEN dies without running ~process(), we have the
+        // kernel kill the tracee with PTRACE_O_EXITKILL.
+        if (ptrace(PTRACE_SETOPTIONS, pid, nullptr,
+                    static_cast<long>(PTRACE_O_EXITKILL)) < 0) {
+            error::send_errno("Could not set ptrace options");
+        }
+    }
     return proc;
 }
 
@@ -116,7 +138,7 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
         error::send_errno("Could not attach");
     }
 
-    // terminate_on_end is passed as false because OMEN didn't start this pocess.
+    // terminate_on_end is passed as false because OMEN didn't start this process.
     std::unique_ptr<process> proc (new process(pid, /*terminate_on_end=*/false, /*attached=*/true));
     
     // PTRACE_ATTACH sends SIGSTOP. Wait for the tracee's stop event before
@@ -129,11 +151,16 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
 
 void omen::process::resume()
 {
-    if (ptrace(PTRACE_CONT, pid_, nullptr, nullptr) < 0) { // FIXME: passing nullptr(0) as the last argument swallows signals
+    if (ptrace(PTRACE_CONT,
+                pid_,
+                nullptr,
+                static_cast<long>(pending_signal_)) < 0) {
         error::send_errno("Could not resume");
     }
+
+    pending_signal_ = 0;
     
-    // Update the tracked state only after PTRACE_CONT successfully 
+    // Update the tracked state only after PTRACE_CONT successfully
     // resumes the tracee to avoid inconsistent state on failure.
     state_ = process_state::running;
 }
@@ -167,6 +194,18 @@ omen::stop_reason omen::process::wait_on_signal()
 
     stop_reason reason(wait_status);
     state_ = reason.reason;
+
+    // wait_on_signal() learns which signal arrived, but resume() needs it later, so
+    // the process must remember it.
+    // Don't forward SIGTRAP, which is caused by debugging, or SIGINT and SIGSTOP,
+    // which are used to pause the target.
+    bool forward = reason.reason == process_state::stopped 
+        && reason.info != SIGTRAP 
+        && reason.info != SIGINT
+        && reason.info != SIGSTOP;
+
+    pending_signal_ = forward ? reason.info : 0;
+
     return reason;
 
 }

@@ -9,6 +9,7 @@
 #include <libomen/error.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -20,10 +21,44 @@
 #include <sys/wait.h>
 #include <editline/readline.h>
 #include <string>
+#include <system_error>
 #include <vector>
+#include <cstring>
+#include <csignal>
+#include <cerrno>
 
 
 namespace {
+
+    // PID of target while it's running, or 0 if there's nothing to interrupt.
+    volatile std::sig_atomic_t running_pid = 0;
+
+    // Whether the terminal sends SIGINT to the target as well as to OMEN.
+    volatile std::sig_atomic_t shares_terminal = 0;
+
+    // Set when Ctrl+C is pressed, so main_loop() can differentiate it from Ctrl+D.
+    volatile std::sig_atomic_t interrupted = 0;
+
+    void handle_sigint(int) 
+    {
+        // kill() may change errno, which the main code may be about to read.
+        int saved_errno = errno; 
+
+        if (running_pid != 0) {
+            if (interrupted)
+                kill(running_pid, SIGSTOP); // Second Ctrl+C: Force a stop.
+            else if (!shares_terminal)
+                kill(running_pid, SIGINT);
+        }
+
+        interrupted = 1;
+        errno = saved_errno;
+    }
+
+    std::string signal_name(int signal) {
+        const char* name = sigabbrev_np(signal);
+        return name != nullptr ? name : std::to_string(signal);
+    }
     
     void print_stop_reason(const omen::process& process, omen::stop_reason reason)
     {
@@ -36,30 +71,17 @@ namespace {
                 break;
 
             case omen::process_state::terminated:
-                std::cout << "terminated with signal " << sigabbrev_np(reason.info);
+                std::cout << "terminated with signal " << signal_name(reason.info);
                 break;
 
             case omen::process_state::stopped:
-                std::cout << "stopped with signal " << sigabbrev_np(reason.info);
+                std::cout << "stopped with signal " << signal_name(reason.info);
                 break;
 
             default:
                 break;
         }
         std::cout << std::endl;
-    }
-
-
-    std::unique_ptr<omen::process> attach(int argc, char** argv)
-    {
-        if (argc == 3 && argv[1] == std::string_view("-p")) {
-            pid_t pid = std::atoi(argv[2]);
-            return omen::process::attach(pid);
-        
-        } else {
-            const char* program_path = argv[1];
-            return omen::process::launch(program_path);
-        }
     }
 
 
@@ -70,7 +92,8 @@ namespace {
         std::string item;
 
         while (std::getline(ss, item, delimiter)) {
-            out.push_back(item);
+            if (!item.empty()) // Skip empty pieces.
+                out.push_back(item);
         }
 
         return out;
@@ -85,14 +108,66 @@ namespace {
     }
 
 
+    void print_usage(std::ostream& out)
+    {
+        out << "Usage:\n"
+            << "  omen <program>    Launch a program and debug it\n"
+            << "  omen -p <pid>     Attach to a running process\n"
+            << "  omen -h, --help   Show this message\n"
+            << "\n"
+            << "While the target is running, press Ctrl+C to pause it. If it doesn't\n"
+            << "stop, press Ctrl+C again to force it.\n";
+    }
+
+
+    pid_t parse_pid(std::string_view str)
+    {
+        pid_t pid = 0;
+        const char* end = str.data() + str.size();
+        auto [parsed_to, status] = std::from_chars(str.data(), end, pid);
+
+        // The whole argument must be a number, so that "12abc" isn't read as 12.
+        if (status != std::errc{} || parsed_to != end || pid <= 0) {
+            omen::error::send("Invalid PID: " + std::string{str});
+        }
+
+        return pid;
+    }
+
+
+    // Launches or attaches to the target described by the command-line arguments.
+    // Returns nullptr if the arguments don't match a supported usage.
+    std::unique_ptr<omen::process> open_target(const std::vector<std::string>& args)
+    {
+        if (args.size() == 2 && args[0] == "-p") {
+            return omen::process::attach(parse_pid(args[1]));
+        }
+
+        if (args.size() == 1 && !is_prefix("-", args[0])) {
+            return omen::process::launch(args[0]);
+        }
+
+        return nullptr;
+    }
+
+
     void handle_command(std::unique_ptr<omen::process>& process, std::string_view line)
     {
         auto args = split(line, ' ');
+        if (args.empty())
+            return;
+
         auto command = args[0];
 
         if (is_prefix(command, "continue")) {
+            // The terminal already sends SIGINT to targets in OMEN's process group.
+            shares_terminal = getpgid(process->pid()) == getpgrp();
+            running_pid = process->pid();
+
             process->resume();
             auto reason = process->wait_on_signal();
+            running_pid = 0;
+
             print_stop_reason(*process, reason);
         } else {
             std::cerr << "Unknown command\n";
@@ -102,8 +177,19 @@ namespace {
 
     void main_loop(std::unique_ptr<omen::process>& process)
     {
-        char* line = nullptr;
-        while ((line = readline("omen> ")) != nullptr) {
+        while (true) {
+            interrupted = 0;
+            running_pid = 0;
+            char* line = readline("omen> ");
+
+            if (line == nullptr) {
+                if (interrupted) { // Ctrl+C: shows a new prompt.
+                    std::cout << std::endl;
+                    continue;
+                }
+                break; // Ctrl+D: quit.
+            }
+
             std::string line_str;
 
             if (line == std::string_view("")) {
@@ -132,16 +218,30 @@ namespace {
 
 int main(int argc, char **argv) 
 {
-    if (argc == 1) {
-        std::cerr << "No arguments given\n";
-        return -1;
+    const std::vector<std::string> args(argv + 1, argv + argc);
+
+    if (args.size() == 1 && (args[0] == "-h" || args[0] == "--help")) {
+        print_usage(std::cout);
+        return EXIT_SUCCESS;
     }
 
     try {
-        auto process = attach(argc, argv);
+        auto process = open_target(args);
+
+        if (process == nullptr) {
+            print_usage(std::cerr);
+            return EXIT_FAILURE;
+        }
+
+        struct sigaction action {};
+        action.sa_handler = handle_sigint;
+        action.sa_flags = SA_RESTART;
+        sigaction(SIGINT, &action, nullptr);
+
         main_loop(process);
 
     } catch (const omen::error& err) {
-        std::cout << err.what() << '\n';
+        std::cerr << err.what() << '\n';
+        return EXIT_FAILURE;
     }
 }
