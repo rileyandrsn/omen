@@ -44,6 +44,13 @@ omen::process::~process()
     if (pid_ != 0) {
         int status;
 
+        // OMEN launched this process, so kill it without letting it run again.
+        if (terminate_on_end_) {
+            kill(pid_, SIGKILL);
+            waitpid(pid_, &status, 0);
+            return;
+        }
+
         if(is_attached_) { 
             if (state_ == process_state::running) {
                 kill(pid_, SIGSTOP);
@@ -59,11 +66,6 @@ omen::process::~process()
                    static_cast<long>(pending_signal_));
 
             kill(pid_, SIGCONT);
-        }
-
-        if (terminate_on_end_) {
-            kill(pid_, SIGKILL);
-            waitpid(pid_, &status, 0);
         }
     }
 }

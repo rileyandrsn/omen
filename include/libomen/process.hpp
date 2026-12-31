@@ -89,15 +89,13 @@ namespace omen {
             /**
              * @brief Destructor to clean up associated process.
              *
-             * Detaches from traced process, and terminates it if `terminate_on_end_`
-             * is enabled. Otherwise, the process is allowed to continue execution.
-             *
-             * @details The deconstructor performs the following actions depending on
-             *          the state of the tracee:
-             *          - If the tracee is running: sends `SIGSTOP` and wait.
-             *          - `PTRACE_DETACH` ends tracing.
-             *          - Sends `SIGCONT` to ensure process isn't left stopped.
-             *          - If OMEN launched it, sends `SIGKILL` and reaps it.
+             * @details The deconstructor performs the following actions:
+             *          - If the process has already ended: do nothing.
+             *          - If OMEN launched it: Sends `SIGKILL` and reaps
+             *            it, without letting it run again.
+             *          - If OMEN attached to it: Stops it if it is running,
+             *            detaches with `PTRACE_DETACH`, then sends `SIGCONT`
+             *            so it isn't left stopped.
              */
             ~process();
 
