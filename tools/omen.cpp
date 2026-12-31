@@ -70,7 +70,8 @@ namespace {
         std::string item;
 
         while (std::getline(ss, item, delimiter)) {
-            out.push_back(item);
+            if (!item.empty()) // skip empty pieces
+                out.push_back(item);
         }
 
         return out;
@@ -88,6 +89,9 @@ namespace {
     void handle_command(std::unique_ptr<omen::process>& process, std::string_view line)
     {
         auto args = split(line, ' ');
+        if (args.empty())
+            return;
+
         auto command = args[0];
 
         if (is_prefix(command, "continue")) {
