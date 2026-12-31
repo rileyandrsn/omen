@@ -49,6 +49,7 @@ namespace {
      * @param[in] pid Process identifier to examine.
      *
      * @return The execution state of the process.
+     * @retval \0 The process no longer exists.
      * @retval R Running.
      * @retval S Sleeping in an interruptible wait.
      * @retval D Waiting in uninterruptible disk sleep.
@@ -70,6 +71,9 @@ namespace {
         std::getline(stat, data);
 
         auto idx_of_last_parenthesis = data.rfind(')');
+        if (idx_of_last_parenthesis == std::string::npos)
+            return '\0'; // The process no longer exists.
+
         auto idx_of_status_indicator = idx_of_last_parenthesis + 2;
 
         return data[idx_of_status_indicator];
