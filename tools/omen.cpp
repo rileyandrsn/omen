@@ -5,6 +5,7 @@
  */
 
 
+
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 
@@ -21,9 +22,15 @@
 #include <editline/readline.h>
 #include <string>
 #include <vector>
+#include <cstring>
 
 
 namespace {
+
+    std::string signal_name(int signal) {
+        const char* name = sigabbrev_np(signal);
+        return name != nullptr ? name : std::to_string(signal);
+    }
     
     void print_stop_reason(const omen::process& process, omen::stop_reason reason)
     {
@@ -36,11 +43,11 @@ namespace {
                 break;
 
             case omen::process_state::terminated:
-                std::cout << "terminated with signal " << sigabbrev_np(reason.info);
+                std::cout << "terminated with signal " << signal_name(reason.info);
                 break;
 
             case omen::process_state::stopped:
-                std::cout << "stopped with signal " << sigabbrev_np(reason.info);
+                std::cout << "stopped with signal " << signal_name(reason.info);
                 break;
 
             default:
