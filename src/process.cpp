@@ -145,9 +145,6 @@ std::unique_ptr<omen::process> omen::process::attach(pid_t pid)
     // performing debugging operations.
     proc->wait_on_signal();
 
-    // Discard the SIGSTOP caused by PTRACE_ATTACH.
-    proc->pending_signal_ = 0;
-
     return proc;
 }
 
@@ -200,10 +197,13 @@ omen::stop_reason omen::process::wait_on_signal()
 
     // wait_on_signal() learns which signal arrived, but resume() needs it later, so
     // the process must remember it.
-    // Not every stop signal should be forwarded, such as SIGTRAP and SIGINT.
+    // Don't forward SIGTRAP, which is caused by debugging, or SIGINT and SIGSTOP,
+    // which are used to pause the target.
     bool forward = reason.reason == process_state::stopped 
         && reason.info != SIGTRAP 
-        && reason.info != SIGINT;
+        && reason.info != SIGINT
+        && reason.info != SIGSTOP;
+
     pending_signal_ = forward ? reason.info : 0;
 
     return reason;

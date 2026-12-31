@@ -30,8 +30,11 @@
 
 namespace {
 
-    // PID to interrupt on Ctrl+C, or 0 if there's nothing for the handler to do.
-    volatile std::sig_atomic_t interrupt_pid = 0;
+    // PID of target while it's running, or 0 if there's nothing to interrupt.
+    volatile std::sig_atomic_t running_pid = 0;
+
+    // Whether the terminal sends SIGINT to the target as well as to OMEN.
+    volatile std::sig_atomic_t shares_terminal = 0;
 
     // Set when Ctrl+C is pressed, so main_loop() can differentiate it from Ctrl+D.
     volatile std::sig_atomic_t interrupted = 0;
@@ -40,11 +43,15 @@ namespace {
     {
         // kill() may change errno, which the main code may be about to read.
         int saved_errno = errno; 
+
+        if (running_pid != 0) {
+            if (interrupted)
+                kill(running_pid, SIGSTOP); // Second Ctrl+C: Force a stop.
+            else if (!shares_terminal)
+                kill(running_pid, SIGINT);
+        }
+
         interrupted = 1;
-
-        if (interrupt_pid != 0)
-            kill(interrupt_pid, SIGINT);
-
         errno = saved_errno;
     }
 
@@ -106,7 +113,10 @@ namespace {
         out << "Usage:\n"
             << "  omen <program>    Launch a program and debug it\n"
             << "  omen -p <pid>     Attach to a running process\n"
-            << "  omen -h, --help   Show this message\n";
+            << "  omen -h, --help   Show this message\n"
+            << "\n"
+            << "While the target is running, press Ctrl+C to pause it. If it doesn't\n"
+            << "stop, press Ctrl+C again to force it.\n";
     }
 
 
@@ -151,12 +161,12 @@ namespace {
 
         if (is_prefix(command, "continue")) {
             // The terminal already sends SIGINT to targets in OMEN's process group.
-            bool same_group = getpgid(process->pid()) == getpgrp();
-            interrupt_pid = same_group ? 0 : process->pid();
+            shares_terminal = getpgid(process->pid()) == getpgrp();
+            running_pid = process->pid();
 
             process->resume();
             auto reason = process->wait_on_signal();
-            interrupt_pid = 0;
+            running_pid = 0;
 
             print_stop_reason(*process, reason);
         } else {
@@ -169,7 +179,7 @@ namespace {
     {
         while (true) {
             interrupted = 0;
-            interrupt_pid = 0;
+            running_pid = 0;
             char* line = readline("omen> ");
 
             if (line == nullptr) {
