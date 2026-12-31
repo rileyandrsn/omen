@@ -6,10 +6,12 @@
 
 
 #include <libomen/process.hpp>
+#include <libomen/pipe.hpp>
 #include <libomen/error.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cerrno>
+#include <cstddef>
 #include <signal.h>
 #include <string>
 #include <sys/types.h>
@@ -232,4 +234,32 @@ TEST_CASE("process::resume delivers pending signal", "[process]") {
 
     REQUIRE(second.reason == process_state::terminated);
     REQUIRE(second.info == SIGSEGV);
+}
+
+
+/**
+ * @brief Data written to a pipe should be read back unchanged.
+ *
+ * @test Writes a message to a pipe, closes the write end, then checks that
+ *       the same message is read back, followed by end-of-file.
+ *
+ * @details Once the write end is closed and the pipe is empty, read() returns
+ *          an empty vector. process::launch() relies on this to determine
+ *          that the target program was executed successfully.
+ *
+ * @see omen::pipe::write()
+ * @see omen::pipe::read()
+ */
+TEST_CASE("pipe::write then pipe::read", "[pipe]") {
+    omen::pipe channel(/*close_on_exec=*/true);
+    std::string message = "Hello, OMEN!";
+
+    channel.write(reinterpret_cast<std::byte*>(message.data()), message.size());
+    channel.close_write(); // without this, the second read would block
+
+    auto data = channel.read();
+    std::string received(reinterpret_cast<char*>(data.data()), data.size());
+
+    REQUIRE(received == message);
+    REQUIRE(channel.read().empty());
 }
