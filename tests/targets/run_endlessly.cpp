@@ -1,7 +1,7 @@
 /**
  * @file run_endlessly.cpp
  *
- * @brief Test target program that loops endlessly.
+ * @brief Target test program that loops endlessly.
  */
 
 int main()

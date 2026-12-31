@@ -32,7 +32,7 @@ namespace {
     // PID to interrupt on Ctrl+C, or 0 if there's nothing for the handler to do.
     volatile std::sig_atomic_t interrupt_pid = 0;
 
-    // Set when Ctrl+C is pressed, so main_loop can differentiate it from Ctrl+D.
+    // Set when Ctrl+C is pressed, so main_loop() can differentiate it from Ctrl+D.
     volatile std::sig_atomic_t interrupted = 0;
 
     void handle_sigint(int) 
@@ -80,7 +80,7 @@ namespace {
         std::string item;
 
         while (std::getline(ss, item, delimiter)) {
-            if (!item.empty()) // skip empty pieces.
+            if (!item.empty()) // Skip empty pieces.
                 out.push_back(item);
         }
 

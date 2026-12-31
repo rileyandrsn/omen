@@ -1,6 +1,6 @@
 /**
  * @file pipe.hpp
- * 
+ *
  * @brief Provides a wrapper around UNIX pipes for IPC.
  */
 
@@ -25,10 +25,10 @@ namespace omen {
             /**
              * @brief Pipe constructor.
              *
-             * Creates a new pipe via `pipe2`. When @p close_on_exec is set, `O_CLOEXEC`
-             * is passed to the underlying `pipe2` call.
+             * Creates a new pipe via pipe2(). When @p close_on_exec is set, `O_CLOEXEC`
+             * is passed to the underlying pipe2() call.
              *
-             * @param[in] close_on_exec Determines whether the pipe should automatically 
+             * @param[in] close_on_exec Determines whether the pipe should automatically
              *                          close if the process calls exec.
              *
              * @throws omen::error If pipe creation fails.
@@ -37,7 +37,7 @@ namespace omen {
 
 
             /**
-             * @brief Pipe destructor. 
+             * @brief Pipe destructor.
              *
              * Closes the read and write end of the pipe by closing their file descriptors.
              */
@@ -49,6 +49,7 @@ namespace omen {
              * @brief Retrieves the reader file descriptor of the pipe.
              *
              * @return The read file descriptor, or -1 if it was closed or released.
+             *
              * @note The pipe keeps ownership, so the caller must not close it.
              */
             int get_read() const { return fds_[read_fd]; }
@@ -58,6 +59,7 @@ namespace omen {
              * @brief Retrieves the writer file descriptor of the pipe.
              *
              * @return The write file descriptor, or -1 if it was closed or released.
+             *
              * @note The pipe keeps ownership, so the caller must not close it.
              */
             int get_write() const { return fds_[write_fd]; }
@@ -67,6 +69,7 @@ namespace omen {
              * @brief Releases ownership of the read end without closing it.
              *
              * @return The read file descriptor, or -1 if none is held.
+             *
              * @note The caller becomes responsible for closing it.
              */
             int release_read();
@@ -76,6 +79,7 @@ namespace omen {
              * @brief Releases ownership of the write end without closing it.
              *
              * @return The write file descriptor, or -1 if none is held.
+             *
              * @note The caller becomes responsible for closing it. Readers will not
              *       see end-of-file until every copy of the write end is closed.
              */
@@ -97,8 +101,8 @@ namespace omen {
             /**
              * @brief Reads available data from the pipe.
              *
-             * Performs a single read request of up to 1024 bytes from the pipes's
-             * read end. Blocks if the pipe is empty, a write end is still open, and 
+             * Performs a single read request of up to 1024 bytes from the pipe's
+             * read end. Blocks if the pipe is empty, a write end is still open, and
              * the descriptor is in blocking mode (default).
              *
              * @pre The read end of the pipe is open.
@@ -114,17 +118,17 @@ namespace omen {
             /**
              * @brief Writes data to the pipe.
              *
-             * Peforms a write request of bytes size from the specified pointer
+             * Performs a write request of bytes size from the specified pointer
              * to the write end of the pipe. In blocking mode (default), blocks
              * while there is not enough room in the pipe.
+             *
+             * @pre The write end of the pipe is open.
+             * @pre @p from points to at least @p bytes readable bytes.
              *
              * @param[in] from Pointer to the first byte to write.
              * @param[in] bytes Number of bytes to write from @p from.
              *
              * @throws omen::error If the underlying write call fails.
-             *
-             * @pre The write end of the pipe is open.
-             * @pre @p from points to at least @p bytes readable bytes.
              *
              * @note Short and interrupted writes are retried until all bytes are written.
              *       Writing to a pipe with no open read end raises `SIGPIPE`, which

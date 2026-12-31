@@ -28,7 +28,7 @@ omen::pipe::pipe(bool close_on_exec)
 
 
 omen::pipe::~pipe()
-{   // destructor closes both the read and write end of the pipe.
+{   // Destructor closes both the read and write end of the pipe.
     close_read();
     close_write();
 }
