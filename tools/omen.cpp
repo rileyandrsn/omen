@@ -10,6 +10,7 @@
 #include <libomen/error.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -21,6 +22,7 @@
 #include <sys/wait.h>
 #include <editline/readline.h>
 #include <string>
+#include <system_error>
 #include <vector>
 #include <cstring>
 
@@ -57,19 +59,6 @@ namespace {
     }
 
 
-    std::unique_ptr<omen::process> attach(int argc, char** argv)
-    {
-        if (argc == 3 && argv[1] == std::string_view("-p")) {
-            pid_t pid = std::atoi(argv[2]);
-            return omen::process::attach(pid);
-        
-        } else {
-            const char* program_path = argv[1];
-            return omen::process::launch(program_path);
-        }
-    }
-
-
     std::vector<std::string> split(std::string_view str, char delimiter) 
     {
         std::vector<std::string> out{};
@@ -90,6 +79,46 @@ namespace {
         if (str.size() > of.size())
             return false;
         return std::equal(str.begin(), str.end(), of.begin());
+    }
+
+
+    void print_usage(std::ostream& out)
+    {
+        out << "Usage:\n"
+            << "  omen <program>    Launch a program and debug it\n"
+            << "  omen -p <pid>     Attach to a running process\n"
+            << "  omen -h, --help   Show this message\n";
+    }
+
+
+    pid_t parse_pid(std::string_view str)
+    {
+        pid_t pid = 0;
+        const char* end = str.data() + str.size();
+        auto [parsed_to, status] = std::from_chars(str.data(), end, pid);
+
+        // The whole argument must be a number, so that "12abc" isn't read as 12.
+        if (status != std::errc{} || parsed_to != end || pid <= 0) {
+            omen::error::send("Invalid PID: " + std::string{str});
+        }
+
+        return pid;
+    }
+
+
+    // Launches or attaches to the target described by the command-line arguments.
+    // Returns nullptr if the arguments don't match a supported usage.
+    std::unique_ptr<omen::process> open_target(const std::vector<std::string>& args)
+    {
+        if (args.size() == 2 && args[0] == "-p") {
+            return omen::process::attach(parse_pid(args[1]));
+        }
+
+        if (args.size() == 1 && !is_prefix("-", args[0])) {
+            return omen::process::launch(args[0]);
+        }
+
+        return nullptr;
     }
 
 
@@ -143,16 +172,25 @@ namespace {
 
 int main(int argc, char **argv) 
 {
-    if (argc == 1) {
-        std::cerr << "No arguments given\n";
-        return -1;
+    const std::vector<std::string> args(argv + 1, argv + argc);
+
+    if (args.size() == 1 && (args[0] == "-h" || args[0] == "--help")) {
+        print_usage(std::cout);
+        return EXIT_SUCCESS;
     }
 
     try {
-        auto process = attach(argc, argv);
+        auto process = open_target(args);
+
+        if (process == nullptr) {
+            print_usage(std::cerr);
+            return EXIT_FAILURE;
+        }
+
         main_loop(process);
 
     } catch (const omen::error& err) {
-        std::cout << err.what() << '\n';
+        std::cerr << err.what() << '\n';
+        return EXIT_FAILURE;
     }
 }
