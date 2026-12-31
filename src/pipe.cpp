@@ -6,6 +6,7 @@
 
 
 #include "libomen/error.hpp"
+#include <cerrno>
 #include <cstddef>
 #include <libomen/pipe.hpp>
 
@@ -80,7 +81,17 @@ std::vector<std::byte> omen::pipe::read()
 
 void omen::pipe::write(std::byte* from, std::size_t bytes)
 {
-    if (::write(fds_[write_fd], from, bytes) < 0) {
-        error::send_errno("Unable to write to pipe");
+    while (bytes > 0) {
+        auto written = ::write(fds_[write_fd], from, bytes);
+
+        if (written < 0) {
+            if (errno == EINTR)
+                continue;
+
+            error::send_errno("Unable to write to pipe");
+        }
+
+        from += written;
+        bytes -= written;
     }
 }

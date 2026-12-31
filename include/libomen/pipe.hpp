@@ -126,9 +126,9 @@ namespace omen {
              * @pre The write end of the pipe is open.
              * @pre @p from points to at least @p bytes readable bytes.
              *
-             * @note A short write is not detected or retried. Writing to a pipe 
-             *       with no open read end raises `SIGPIPE`, which terminates the
-             *       process by default.
+             * @note Short and interrupted writes are retried until all bytes are written.
+             *       Writing to a pipe with no open read end raises `SIGPIPE`, which
+             *       terminates the process by default.
              */
             void write(std::byte* from, std::size_t bytes);
 
