@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <sys/types.h>
+#include <sys/user.h>
 
 
 namespace omen {
@@ -169,6 +170,21 @@ namespace omen {
              * @throws omen::error If waitpid() fails.
              */
             stop_reason wait_on_signal();
+
+
+            /**
+             * @brief Fetches the 27 registers stored in user_regs_struct from the tracee.
+             *
+             * Uses `PTRACE_GETREGS` to copy the tracee's general-purpose registers and returns
+             * the corresponding struct.
+             *
+             * @return The `user_regs_struct` containing the register values fetched from the tracee.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to fetch the tracee's registers.
+             */
+            user_regs_struct get_registers() const;
 
             
             /**

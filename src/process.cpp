@@ -8,7 +8,6 @@
  */
 
 
-#include <csignal>
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 #include <libomen/pipe.hpp>
@@ -16,9 +15,11 @@
 #include <cstdlib>
 #include <memory>
 #include <sys/ptrace.h>
+#include <sys/user.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <cstring>
+#include <csignal>
 
 
 namespace {
@@ -211,4 +212,16 @@ omen::stop_reason omen::process::wait_on_signal()
 
     return reason;
 
+}
+
+
+user_regs_struct omen::process::get_registers() const
+{
+    user_regs_struct regs;
+
+    if (ptrace(PTRACE_GETREGS, pid_, nullptr, &regs) < 0) {
+        error::send_errno("Unable to fetch registers");
+    }
+
+    return regs;
 }
