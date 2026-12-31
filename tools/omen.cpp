@@ -151,6 +151,16 @@ namespace {
     }
 
 
+    // Whether a stop is caused by a signal that programs receive in normal use.
+    bool is_routine_stop(const omen::stop_reason& reason)
+    {
+        if (reason.reason != omen::process_state::stopped)
+            return false;
+
+        return reason.info == SIGCHLD || reason.info == SIGWINCH || reason.info == SIGURG;
+    }
+
+
     void handle_command(std::unique_ptr<omen::process>& process, std::string_view line)
     {
         auto args = split(line, ' ');
@@ -166,6 +176,13 @@ namespace {
 
             process->resume();
             auto reason = process->wait_on_signal();
+
+            // Deliver routine signals and resume, instead of returning to the prompt.
+            while (is_routine_stop(reason)) {
+                process->resume();
+                reason = process->wait_on_signal();
+            }
+
             running_pid = 0;
 
             print_stop_reason(*process, reason);
