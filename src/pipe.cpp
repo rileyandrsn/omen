@@ -69,7 +69,10 @@ std::vector<std::byte> omen::pipe::read()
     char buf[1024];
     int chars_read;
 
-    if ((chars_read = ::read(fds_[read_fd], buf, sizeof(buf))) < 0) {
+    while ((chars_read = ::read(fds_[read_fd], buf, sizeof(buf))) < 0) {
+        if (errno == EINTR)
+            continue;
+
         error::send_errno("Unable to read from pipe");
     }
 
