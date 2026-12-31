@@ -134,7 +134,13 @@ namespace omen {
 
         // Instruction pointer and flags.
         {"rip", &user_regs_struct::rip, 64, 0}, // Instruction pointer register.
+        {"eip", &user_regs_struct::rip, 32, 0},
+        {"ip", &user_regs_struct::rip, 16, 0},
+        {"pc", &user_regs_struct::rip, 64, 0}, // Alias for `rip` register.
+
         {"rflags", &user_regs_struct::eflags, 64, 0}, // CPU flags register.
+        {"eflags", &user_regs_struct::eflags, 32, 0},
+        {"flags", &user_regs_struct::eflags, 16, 0},
 
         // Segment registers.
         {"cs", &user_regs_struct::cs, 16, 0}, // Code segment register.
@@ -150,7 +156,7 @@ namespace omen {
         {"orig_rax", &user_regs_struct::orig_rax, 64, 0},
     };
 
-    static_assert(std::size(registers) == 79);
+    static_assert(std::size(registers) == 84);
 }
 
 
