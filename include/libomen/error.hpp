@@ -43,7 +43,7 @@ namespace omen {
         /**
          * @brief Throws an OMEN error containing the reported errno message.
          *
-         * @param[in] prefix Descriptive error message.
+         * @param[in] prefix Descriptive error message prepended to the errno message.
          *
          * @throws omen::error Always.
          *

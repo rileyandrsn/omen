@@ -1,7 +1,7 @@
 /**
  * @file process.cpp
  *
- * @brief Public interface for managing a Linux tracee process.
+ * @brief Implements the process and stop_reason interfaces.
  *
  * Implements process creation, attachment, execution control,
  * and lifecycle management.
@@ -54,7 +54,10 @@ omen::process::~process()
         if(is_attached_) { 
             if (state_ == process_state::running) {
                 kill(pid_, SIGSTOP);
-                waitpid(pid_, &status, 0);
+
+                // If waitpid() fails, status is never set, so it must not be read.
+                if (waitpid(pid_, &status, 0) < 0)
+                    return;
 
                 // Process ended before it could be stopped, and waitpid just reaped it.
                 if (WIFEXITED(status) || WIFSIGNALED(status))

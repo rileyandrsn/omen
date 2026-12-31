@@ -39,6 +39,17 @@ namespace {
     // Set when Ctrl+C is pressed, so main_loop() can differentiate it from Ctrl+D.
     volatile std::sig_atomic_t interrupted = 0;
 
+
+    /**
+     * @brief Pauses the running target when Ctrl+C is pressed.
+     *
+     * @details The first press stops the target with `SIGINT`. If the target is
+     *          still running, a second press stops it with `SIGSTOP`, which can't
+     *          be blocked. When no target is running, only `interrupted` is set.
+     *
+     * @note This is a signal handler, so it must only call async-signal-safe
+     *       functions, and must preserve `errno`.
+     */
     void handle_sigint(int) 
     {
         // kill() may change errno, which the main code may be about to read.
@@ -55,11 +66,27 @@ namespace {
         errno = saved_errno;
     }
 
+
+    /**
+     * @brief Retrieves the abbreviated name of a signal.
+     *
+     * @param[in] signal Signal number.
+     *
+     * @return Name without the `SIG` prefix, such as `SEGV`, or the signal number
+     *         as text if the signal has no name.
+     */
     std::string signal_name(int signal) {
         const char* name = sigabbrev_np(signal);
         return name != nullptr ? name : std::to_string(signal);
     }
     
+
+    /**
+     * @brief Prints why a process stopped, exited, or was terminated.
+     *
+     * @param[in] process Process that the event belongs to.
+     * @param[in] reason Decoded process event.
+     */
     void print_stop_reason(const omen::process& process, omen::stop_reason reason)
     {
         std::cout << "Process " << process.pid() << ' ';
@@ -85,6 +112,14 @@ namespace {
     }
 
 
+    /**
+     * @brief Splits a string into the pieces between delimiters.
+     *
+     * @param[in] str String to split.
+     * @param[in] delimiter Character that separates the pieces.
+     *
+     * @return Pieces in order, without empty ones.
+     */
     std::vector<std::string> split(std::string_view str, char delimiter) 
     {
         std::vector<std::string> out{};
@@ -100,6 +135,16 @@ namespace {
     }
 
 
+    /**
+     * @brief Determines whether one string is a prefix of another.
+     *
+     * @param[in] str Possible prefix.
+     * @param[in] of String to compare against.
+     *
+     * @return true if @p of starts with @p str, false otherwise.
+     *
+     * @note An empty string is a prefix of every string.
+     */
     bool is_prefix(std::string_view str, std::string_view of) 
     {
         if (str.size() > of.size())
@@ -108,6 +153,11 @@ namespace {
     }
 
 
+    /**
+     * @brief Prints the command-line usage of OMEN.
+     *
+     * @param[in,out] out Stream to print to.
+     */
     void print_usage(std::ostream& out)
     {
         out << "Usage:\n"
@@ -120,6 +170,15 @@ namespace {
     }
 
 
+    /**
+     * @brief Converts a command-line argument to a PID.
+     *
+     * @param[in] str Argument to convert.
+     *
+     * @return Process identifier, which is always positive.
+     *
+     * @throws omen::error If @p str isn't entirely a positive number, or is too large.
+     */
     pid_t parse_pid(std::string_view str)
     {
         pid_t pid = 0;
@@ -135,8 +194,19 @@ namespace {
     }
 
 
-    // Launches or attaches to the target described by the command-line arguments.
-    // Returns nullptr if the arguments don't match a supported usage.
+    /**
+     * @brief Launches or attaches to the target described by the command-line arguments.
+     *
+     * @param[in] args Command-line arguments, without the program name.
+     *
+     * @return Unique pointer to the process object, or nullptr if the arguments
+     *         don't match a supported usage.
+     *
+     * @throws omen::error If the PID is invalid, or launching or attaching fails.
+     *
+     * @see omen::process::launch()
+     * @see omen::process::attach()
+     */
     std::unique_ptr<omen::process> open_target(const std::vector<std::string>& args)
     {
         if (args.size() == 2 && args[0] == "-p") {
@@ -151,6 +221,35 @@ namespace {
     }
 
 
+    /**
+     * @brief Determines whether a stop is caused by a signal that programs receive
+     *        in normal use.
+     *
+     * @param[in] reason Decoded process event.
+     *
+     * @return true if the target should be resumed without returning to the prompt,
+     *         false otherwise.
+     */
+    bool is_routine_stop(const omen::stop_reason& reason)
+    {
+        if (reason.reason != omen::process_state::stopped)
+            return false;
+
+        return reason.info == SIGCHLD || reason.info == SIGWINCH || reason.info == SIGURG;
+    }
+
+
+    /**
+     * @brief Runs a command entered at the prompt.
+     *
+     * @details Commands can be shortened to any prefix, such as `c` for `continue`.
+     *          Blank lines are ignored.
+     *
+     * @param[in,out] process Process being debugged.
+     * @param[in] line Command and its arguments, separated by spaces.
+     *
+     * @throws omen::error If the command fails.
+     */
     void handle_command(std::unique_ptr<omen::process>& process, std::string_view line)
     {
         auto args = split(line, ' ');
@@ -166,6 +265,13 @@ namespace {
 
             process->resume();
             auto reason = process->wait_on_signal();
+
+            // Deliver routine signals and resume, instead of returning to the prompt.
+            while (is_routine_stop(reason)) {
+                process->resume();
+                reason = process->wait_on_signal();
+            }
+
             running_pid = 0;
 
             print_stop_reason(*process, reason);
@@ -175,6 +281,14 @@ namespace {
     }
 
 
+    /**
+     * @brief Reads and runs commands until the user quits with Ctrl+D.
+     *
+     * @details An empty line repeats the last command. If a command fails, its error
+     *          is printed and the session continues.
+     *
+     * @param[in,out] process Process being debugged.
+     */
     void main_loop(std::unique_ptr<omen::process>& process)
     {
         while (true) {
@@ -235,7 +349,7 @@ int main(int argc, char **argv)
 
         struct sigaction action {};
         action.sa_handler = handle_sigint;
-        action.sa_flags = SA_RESTART;
+        action.sa_flags = SA_RESTART; // Without this, Ctrl+C makes waitpid() fail with EINTR.
         sigaction(SIGINT, &action, nullptr);
 
         main_loop(process);

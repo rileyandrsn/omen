@@ -157,7 +157,7 @@ TEST_CASE("process::launch no such program", "[process]") {
  * @see omen::process::attach()
  * @see get_process_status()
  */
-TEST_CASE("proccess::attach success", "[process]") {
+TEST_CASE("process::attach success", "[process]") {
 
     // We want to attach to the process explicitly so we pass false to the
     // debug argument.
@@ -189,8 +189,8 @@ TEST_CASE("process::attach invalid PID", "[process]") {
 /**
  * @brief Processes should be able to be resumed.
  *
- * Consists of two test cases that test whether a process is correctly resumed.
- * Tests in the case of both process launch and process attachment.
+ * Tests whether a process is correctly resumed in the case of both process launch
+ * and process attachment.
  *
  * @test Checks that resuming a process appropriately resumes execution.
  *
@@ -199,6 +199,8 @@ TEST_CASE("process::attach invalid PID", "[process]") {
  *          - `S` (sleeping).
  *
  * @see omen::process::launch()
+ * @see omen::process::attach()
+ * @see omen::process::resume()
  */
 TEST_CASE("process::resume success", "[process]") {
 {
