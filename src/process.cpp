@@ -8,7 +8,6 @@
  */
 
 
-#include <cstring>
 #include <libomen/process.hpp>
 #include <libomen/error.hpp>
 #include <libomen/pipe.hpp>
@@ -18,6 +17,7 @@
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <cstring>
 
 
 namespace {
@@ -35,7 +35,7 @@ namespace {
 
 omen::process::~process() 
 {   
-    // The PID may have been reused once the process has ended, so don't signal it
+    // The PID may have been reused once the process has ended, so don't signal it.
     if (state_ == process_state::exited || state_ == process_state::terminated)
         return;
 
@@ -48,12 +48,12 @@ omen::process::~process()
                 kill(pid_, SIGSTOP);
                 waitpid(pid_, &status, 0);
 
-                // Process ended before it could be stopped, and waitpid just reaped it
+                // Process ended before it could be stopped, and waitpid just reaped it.
                 if (WIFEXITED(status) || WIFSIGNALED(status))
-                return;
-        }
+                    return;
+            }
 
-            // PTRACE_DETACH only works on a stopped process
+            // PTRACE_DETACH only works on a stopped process.
             ptrace(PTRACE_DETACH, pid_, nullptr,
                    static_cast<long>(pending_signal_));
 
@@ -110,9 +110,16 @@ std::unique_ptr<omen::process> omen::process::launch(std::filesystem::path path,
     // Because the child previously called PTRACE_TRACEME, a successful 
     // execlp() results in a SIGTRAP. Wait for the tracee's stop event
     // before performing debugging operations.
-    if (debug)
+    if (debug) {
         proc->wait_on_signal();
 
+        // If OMEN dies without running ~process(), we have the
+        // kernel kill the tracee with PTRACE_O_EXITKILL.
+        if (ptrace(PTRACE_SETOPTIONS, pid, nullptr,
+                    static_cast<long>(PTRACE_O_EXITKILL)) < 0) {
+            error::send_errno("Could not set ptrace options");
+        }
+    }
     return proc;
 }
 
