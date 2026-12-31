@@ -199,7 +199,10 @@ namespace omen {
             process(pid_t pid, bool terminate_on_end, bool is_attached)
                 : pid_(pid), 
                   terminate_on_end_(terminate_on_end),
-                  is_attached_(is_attached) {}
+                  is_attached_(is_attached),
+                  state_(is_attached_ ? process_state::stopped
+                                      : process_state::running)
+        {}
 
 
             pid_t pid_ = 0; ///< Target process identifier.
