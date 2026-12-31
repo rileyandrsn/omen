@@ -29,7 +29,7 @@ namespace {
 
         channel.write(reinterpret_cast<std::byte*>(message.data()), message.size());
 
-        exit(-1);
+        _exit(-1); // Skip the parent's cleanup: this only runs in the forked child.
     }
 }
 
