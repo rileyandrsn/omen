@@ -305,3 +305,21 @@ TEST_CASE("pipe::write then pipe::read", "[pipe]") {
     REQUIRE(received == message);
     REQUIRE(channel.read().empty());
 }
+
+
+/**
+ * @brief Registers should be able to be fetched from a process.
+ *
+ * @test Launches a process and tests that its instruction pointer
+ *       and stack pointer are nonzero, indicating valid register values.
+ *
+ * @see omen::process::launch()
+ * @see omen::process::get_registers()
+ */
+TEST_CASE("process::get_registers success", "[process]") {
+    auto proc = process::launch("targets/run_endlessly");
+    auto regs = proc->get_registers();
+
+    REQUIRE(regs.rip != 0);
+    REQUIRE(regs.rsp != 0);
+}
