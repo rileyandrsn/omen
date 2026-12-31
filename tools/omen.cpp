@@ -29,11 +29,16 @@
 
 namespace {
 
-    // PID to interrupt on CTRL+C, or 0 if there's nothing for the handler to do.
+    // PID to interrupt on Ctrl+C, or 0 if there's nothing for the handler to do.
     volatile std::sig_atomic_t interrupt_pid = 0;
+
+    // Set when Ctrl+C is pressed, so main_loop can differentiate it from Ctrl+D.
+    volatile std::sig_atomic_t interrupted = 0;
 
     void handle_sigint(int) 
     {
+        interrupted = 1;
+
         if (interrupt_pid != 0)
             kill(interrupt_pid, SIGINT);
     }
@@ -75,7 +80,7 @@ namespace {
         std::string item;
 
         while (std::getline(ss, item, delimiter)) {
-            if (!item.empty()) // skip empty pieces
+            if (!item.empty()) // skip empty pieces.
                 out.push_back(item);
         }
 
@@ -157,8 +162,18 @@ namespace {
 
     void main_loop(std::unique_ptr<omen::process>& process)
     {
-        char* line = nullptr;
-        while ((line = readline("omen> ")) != nullptr) {
+        while (true) {
+            interrupted = 0;
+            char* line = readline("omen> ");
+
+            if (line == nullptr) {
+                if (interrupted) { // Ctrl+C: shows a new prompt.
+                    std::cout << std::endl;
+                    continue;
+                }
+                break; // Ctrl+D: quit.
+            }
+
             std::string line_str;
 
             if (line == std::string_view("")) {
