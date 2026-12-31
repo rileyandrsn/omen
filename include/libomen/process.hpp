@@ -50,8 +50,6 @@ namespace omen {
          *
          * @param[in] wait_status Status returned through waitpid().
          *
-         * @throws omen::error If waitpid() fails.
-         *
          * @see omen::process::wait_on_signal()
          */
         stop_reason(int wait_status);
@@ -72,8 +70,8 @@ namespace omen {
     /**
      * @brief Represents a Linux process being traced by OMEN.
      *
-     * Provides interfaces for launching, attaching a traced process, and
-     * controlling its execution.
+     * Provides interfaces for launching or attaching to a traced process,
+     * and controlling its execution.
      *
      * Process objects are non-copyable and must be created through the
      * launch() or attach() factory methods.
@@ -89,8 +87,8 @@ namespace omen {
             /**
              * @brief Destructor to clean up associated process.
              *
-             * @details The deconstructor performs the following actions:
-             *          - If the process has already ended: do nothing.
+             * @details The destructor performs the following actions:
+             *          - If the process has already ended: Does nothing.
              *          - If OMEN launched it: Sends `SIGKILL` and reaps
              *            it, without letting it run again.
              *          - If OMEN attached to it: Stops it if it is running,
@@ -106,8 +104,9 @@ namespace omen {
              * Creates a child process, establishes tracing relationship, and
              * waits for its initial process event.
              *
-             * @param[in] path Filesystem path to executable.
-             * @param[in] debug Debug mode.
+             * @param[in] path Filesystem path to executable or program name found
+             *                 through PATH.
+             * @param[in] debug Debug mode that determines whether the process is traced.
              *
              * @return Unique pointer to the process object.
              *
@@ -120,7 +119,7 @@ namespace omen {
 
 
             /**
-             * @brief Attaches to an existing tracee process.
+             * @brief Attaches to an existing process.
              *
              * Establishes a tracing relationship with the specified process
              * and waits for its initial process event.
@@ -142,6 +141,9 @@ namespace omen {
              *
              * Updates the process state to process_state::running upon
              * successfully resuming execution.
+             *
+             * @details If a signal stopped the process, it is delivered on resuming,
+             *          except for `SIGTRAP`, `SIGINT`, and `SIGSTOP`, which are discarded.
              *
              * @pre The process is in a ptrace-stop.
              *
@@ -181,6 +183,9 @@ namespace omen {
              * @brief Retrieves the associated process's state.
              *
              * @return process_state associated with the process object.
+             *
+             * @note This is the last recorded state. It is only updated by resume() and
+             *       wait_on_signal(), so the process may have changed state since.
              */
             process_state state() const { return state_; }
 

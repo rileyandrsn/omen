@@ -71,6 +71,16 @@ Welcome, Hello!
 
 
 
+#### Interrupting the Target
+
+`Ctrl+C` pauses the target while it runs and returns to the prompt. The first press stops the target with `SIGINT`. If the target blocks `SIGINT` and keeps running, a second press stops it with `SIGSTOP`, which can't be blocked. OMEN discards both signals, so the target carries on normally after `continue`.
+
+At the prompt, `Ctrl+C` cancels the current line and `Ctrl+D` quits OMEN.
+
+Known limitation: a target launched by OMEN shares its terminal, so pressing `Ctrl+C` at the prompt also sends `SIGINT` to the stopped target. The next `continue` stops immediately, and a second `continue` is needed. Giving the target its own terminal would remove this limitation.
+
+
+
 ### Disassembly Pane
 
 The Instruction pane shows the target's disassembly. The Call/Jump/Ret pane shows a one-line preview for supported instructions at the stopped thread's `$rip`.
