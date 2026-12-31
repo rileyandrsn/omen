@@ -34,7 +34,7 @@ namespace {
     {
         auto ret = kill(pid, 0);
         
-        return ret != -1 && errno != ESRCH; ///< ESRCH: The target process or process group does not exist
+        return ret == 0 || errno == EPERM;
     }
 
 
@@ -138,7 +138,7 @@ TEST_CASE("proccess::attach success", "[process]") {
  * @details The REQUIRE_THROWS_AS macro ensures that the given
  *          expression throws the specified exception.
  *
- * @see omen::attach()
+ * @see omen::process::attach()
  * @see omen::error()
  */
 TEST_CASE("process::attach invalid PID", "[process]") {
@@ -158,7 +158,7 @@ TEST_CASE("process::attach invalid PID", "[process]") {
  *          - @a R (running)
  *          - @a S (sleeping)
  *
- * @see
+ * @see omen::process::launch
  */
 TEST_CASE("process::resume success", "[process]") {
 {
