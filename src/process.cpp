@@ -35,20 +35,29 @@ namespace {
 
 omen::process::~process() 
 {   
+    // The PID may have been reused once the process has ended, so don't signal it
+    if (state_ == process_state::exited || state_ == process_state::terminated)
+        return;
+
+
     if (pid_ != 0) {
         int status;
 
         if(is_attached_) { 
-        if (state_ == process_state::running) {
-            kill(pid_, SIGSTOP);
-            waitpid(pid_, &status, 0);
+            if (state_ == process_state::running) {
+                kill(pid_, SIGSTOP);
+                waitpid(pid_, &status, 0);
+
+                // Process ended before it could be stopped, and waitpid just reaped it
+                if (WIFEXITED(status) || WIFSIGNALED(status))
+                return;
         }
 
-        ptrace(PTRACE_DETACH,
-                pid_,
-                nullptr,
-                static_cast<long>(pending_signal_));
-        kill(pid_, SIGCONT);
+            // PTRACE_DETACH only works on a stopped process
+            ptrace(PTRACE_DETACH, pid_, nullptr,
+                   static_cast<long>(pending_signal_));
+
+            kill(pid_, SIGCONT);
         }
 
         if (terminate_on_end_) {
