@@ -11,9 +11,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <signal.h>
 #include <string>
+#include <thread>
 #include <sys/types.h>
 #include <fstream>
 
@@ -79,6 +81,36 @@ namespace {
         return data[idx_of_status_indicator];
     }
 
+
+    /**
+     * @brief Waits until the run_endlessly target has finished starting.
+     *
+     * @details launch() can return just before the target has finished starting.
+     *          Attaching at that moment stops the target an extra time, so tests
+     *          must wait before attaching. The target renames itself to `ready`
+     *          at the start of main(), which can be read from the procfs.
+     *
+     * @param[in] pid Process identifier of the target.
+     *
+     * @return true if the target started, false if it didn't within 5 seconds.
+     */
+    bool wait_until_started(pid_t pid)
+    {
+        for (int attempt = 0; attempt < 5000; ++attempt) {
+            std::ifstream comm("/proc/" + std::to_string(pid) + "/comm"); // "/proc/<pid>/comm".
+
+            std::string name;
+            std::getline(comm, name);
+
+            if (name == "ready")
+                return true;
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        return false;
+    }
+
 }
 
 
@@ -130,6 +162,8 @@ TEST_CASE("proccess::attach success", "[process]") {
     // We want to attach to the process explicitly so we pass false to the
     // debug argument.
     auto target = process::launch("targets/run_endlessly", false);
+    REQUIRE(wait_until_started(target->pid()));
+
     auto proc = process::attach(target->pid());
 
     REQUIRE(get_process_status(target->pid()) == 't');
@@ -177,6 +211,8 @@ TEST_CASE("process::resume success", "[process]") {
     REQUIRE(success);
 } {
     auto target = process::launch("targets/run_endlessly", false);
+    REQUIRE(wait_until_started(target->pid()));
+
     auto proc = process::attach(target->pid());
     proc->resume();
 
