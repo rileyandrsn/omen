@@ -19,6 +19,9 @@ namespace omen {
 
         public:
 
+            pipe(const pipe&) = delete;
+            pipe& operator=(const pipe&) = delete;
+
             /**
              * @brief Pipe constructor.
              *
