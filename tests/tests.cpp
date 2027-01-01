@@ -14,6 +14,8 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <signal.h>
 #include <string>
 #include <thread>
@@ -339,4 +341,79 @@ TEST_CASE("process::get_fp_registers success", "[process]") {
     auto fpregs = proc->get_fp_registers();
 
     REQUIRE(fpregs.mxcsr == 0x1f80);
+}
+
+
+/**
+ * @brief Registers should be found by name in their own table.
+ *
+ * @test Tests that each lookup function finds its own registers, and returns
+ *       nullptr for unknown names and for registers in the other table.
+ *
+ * @see omen::find_register()
+ * @see omen::find_fp_register()
+ */
+TEST_CASE("find_register and find_fp_register", "[register]") {
+    const auto* info = find_register("rax");
+    REQUIRE(info != nullptr);
+    REQUIRE(info->reg_name == "rax");
+
+    const auto* fpinfo = find_fp_register("xmm0");
+    REQUIRE(fpinfo != nullptr);
+    REQUIRE(fpinfo->reg_name == "xmm0");
+
+    REQUIRE(find_register("banana") == nullptr);
+    REQUIRE(find_register("xmm0") == nullptr);
+
+    REQUIRE(find_fp_register("banana") == nullptr);
+    REQUIRE(find_fp_register("rax") == nullptr);
+}
+
+
+/**
+ * @brief Reading a register should return only the bits it covers.
+ *
+ * @test Sets `rax` in a made-up snapshot, then tests the value of `rax`
+ *       and each of its subregisters.
+ *
+ * @see omen::read_register()
+ */
+TEST_CASE("read_register reads subregisters", "[register]") {
+    user_regs_struct regs {};
+    regs.rax = 0x1122334455667788;
+
+    REQUIRE(read_register(regs, *find_register("rax")) == 0x1122334455667788);
+    REQUIRE(read_register(regs, *find_register("eax")) == 0x55667788);
+    REQUIRE(read_register(regs, *find_register("ax")) == 0x7788);
+    REQUIRE(read_register(regs, *find_register("ah")) == 0x77);
+    REQUIRE(read_register(regs, *find_register("al")) == 0x88);
+}
+
+
+/**
+ * @brief Reading a floating-point register should return its raw bytes.
+ *
+ * @test Stores a double in `xmm1` and a value in `mxcsr` in a made-up snapshot,
+ *       then tests that both are read back, with unused bytes set to 0.
+ *
+ * @see omen::read_fp_register()
+ */
+TEST_CASE("read_fp_register reads raw bytes", "[register]") {
+    user_fpregs_struct fpregs {};
+    const double expected = 1.5;
+
+    // Each element is 4 bytes, so xmm1 starts at element 4.
+    std::memcpy(&fpregs.xmm_space[4], &expected, sizeof(expected));
+    fpregs.mxcsr = 0x1f80;
+    fpregs.mxcr_mask = 0xffff; // Comes right after mxcsr, and must not be included.
+
+    const auto xmm1 = read_fp_register(fpregs, *find_fp_register("xmm1"));
+    double number = 0;
+    std::memcpy(&number, xmm1.data(), sizeof(number));
+    REQUIRE(number == expected);
+
+    const auto mxcsr = read_fp_register(fpregs, *find_fp_register("mxcsr"));
+    std::uint64_t value = 0;
+    std::memcpy(&value, mxcsr.data(), sizeof(value));
+    REQUIRE(value == 0x1f80);
 }
