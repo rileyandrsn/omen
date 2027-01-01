@@ -373,6 +373,34 @@ TEST_CASE("process::set_registers success", "[process]") {
 
 
 /**
+ * @brief Floating-point registers should be able to be changed in a process.
+ *
+ * @test Launches a process, writes a double to `xmm1`, then fetches the
+ *       registers again and tests that it changed, and that `mxcsr` didn't.
+ *
+ * @see omen::process::launch()
+ * @see omen::process::get_fp_registers()
+ * @see omen::process::set_fp_registers()
+ */
+TEST_CASE("process::set_fp_registers success", "[process]") {
+    auto proc = process::launch("targets/run_endlessly");
+    const auto original = proc->get_fp_registers();
+    const double expected = 1.5;
+
+    // Each element is 4 bytes, so xmm1 starts at element 4.
+    auto fpregs = original;
+    std::memcpy(&fpregs.xmm_space[4], &expected, sizeof(expected));
+    proc->set_fp_registers(fpregs);
+
+    const auto updated = proc->get_fp_registers();
+    double number = 0;
+    std::memcpy(&number, &updated.xmm_space[4], sizeof(number));
+    REQUIRE(number == expected);
+    REQUIRE(updated.mxcsr == original.mxcsr);
+}
+
+
+/**
  * @brief Registers should be found by name in their own table.
  *
  * @test Tests that each lookup function finds its own registers, and returns
