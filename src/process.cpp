@@ -245,3 +245,11 @@ void omen::process::set_registers(const user_regs_struct& regs)
         error::send_errno("Unable to set registers");
     }
 }
+
+
+void omen::process::set_fp_registers(const user_fpregs_struct& fpregs)
+{
+    if (ptrace(PTRACE_SETFPREGS, pid_, nullptr, &fpregs) < 0) {
+        error::send_errno("Unable to set floating-point registers");
+    }
+}

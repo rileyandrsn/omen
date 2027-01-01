@@ -218,6 +218,23 @@ namespace omen {
              */
             void set_registers(const user_regs_struct& regs); 
 
+
+            /**
+             * @brief Sets the tracee's floating-point register values.
+             *
+             * Uses `PTRACE_SETFPREGS` to set the value of the tracee's registers 
+             * specified in `user_fpregs_struct` to those in @p fpregs.
+             *
+             * @param[in] fpregs Register values to write.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to set the tracee's registers.
+             *
+             * @note Writes every register, so start from a recent get_fp_registers() snapshot.
+             */
+            void set_fp_registers(const user_fpregs_struct& fpregs); 
+
             
             /**
              * @brief Retrieves the associated process's identifier.
