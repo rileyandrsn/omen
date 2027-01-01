@@ -11,6 +11,7 @@
 #include <libomen/register.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <cstring>
 #include <signal.h>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <sys/types.h>
 #include <fstream>
@@ -472,4 +474,70 @@ TEST_CASE("read_fp_register reads raw bytes", "[register]") {
     std::uint64_t value = 0;
     std::memcpy(&value, mxcsr.data(), sizeof(value));
     REQUIRE(value == 0x1f80);
+}
+
+
+/**
+ * @brief Writing a register should change only the bits it covers.
+ *
+ * @test Writes to `rax` and each of its subregisters in a made-up snapshot,
+ *       then tests the whole of `rax` each time, and that `r8` and `rcx`,
+ *       its neighbors in the snapshot, didn't change.
+ *
+ * @see omen::write_register()
+ */
+TEST_CASE("write_register changes only its own bits", "[register]") {
+    user_regs_struct regs {};
+    regs.r8 = 0x88;
+    regs.rcx = 0x99;
+
+    // Sets rax to a known value, writes to the named register, and returns rax.
+    const auto write_and_get_rax = [&regs](std::string_view name, std::uint64_t value) {
+        regs.rax = 0x1122334455667788;
+        write_register(regs, *find_register(name), value);
+        return regs.rax;
+    };
+
+    REQUIRE(write_and_get_rax("rax", 0xff) == 0xff);
+    REQUIRE(write_and_get_rax("eax", 0xff) == 0x11223344000000ff);
+    REQUIRE(write_and_get_rax("ax", 0xff) == 0x11223344556600ff);
+    REQUIRE(write_and_get_rax("ah", 0xff) == 0x112233445566ff88);
+    REQUIRE(write_and_get_rax("al", 0xff) == 0x11223344556677ff);
+
+    // Bits that don't fit are ignored.
+    REQUIRE(write_and_get_rax("al", 0x1234) == 0x1122334455667734);
+
+    REQUIRE(regs.r8 == 0x88);
+    REQUIRE(regs.rcx == 0x99);
+}
+
+
+/**
+ * @brief Writing a floating-point register should change only its own bytes.
+ *
+ * @test Writes to `xmm1` and `mxcsr` in a made-up snapshot, then tests that
+ *       both can be read back, and that the registers next to them didn't change.
+ *
+ * @see omen::write_fp_register()
+ * @see omen::read_fp_register()
+ */
+TEST_CASE("write_fp_register changes only its own bytes", "[register]") {
+    user_fpregs_struct fpregs {};
+    fpregs.mxcr_mask = 0xffff;
+
+    std::array<std::byte, 16> value {};
+    value.fill(std::byte {0xab});
+
+    const auto& xmm1 = *find_fp_register("xmm1");
+    write_fp_register(fpregs, xmm1, value);
+    REQUIRE(read_fp_register(fpregs, xmm1) == value);
+
+    // The last element of xmm0, and the first of xmm2.
+    REQUIRE(fpregs.xmm_space[3] == 0);
+    REQUIRE(fpregs.xmm_space[8] == 0);
+
+    // mxcsr is only 4 bytes, so the other 12 bytes of the value are ignored.
+    write_fp_register(fpregs, *find_fp_register("mxcsr"), value);
+    REQUIRE(fpregs.mxcsr == 0xabababab);
+    REQUIRE(fpregs.mxcr_mask == 0xffff);
 }
