@@ -8,6 +8,7 @@
 #include <libomen/process.hpp>
 #include <libomen/pipe.hpp>
 #include <libomen/error.hpp>
+#include <libomen/register.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cerrno>
@@ -322,4 +323,20 @@ TEST_CASE("process::get_registers success", "[process]") {
 
     REQUIRE(regs.rip != 0);
     REQUIRE(regs.rsp != 0);
+}
+
+/**
+ * @brief Floating-point registers should be able to be fetched from a process.
+ *
+ * @test Launches a process and tests that `mxcsr` holds `0x1f80`, the value
+ *       Linux gives it when a program starts.
+ *
+ * @see omen::process::launch()
+ * @see omen::process::get_fp_registers()
+ */
+TEST_CASE("process::get_fp_registers success", "[process]") {
+    auto proc = process::launch("targets/run_endlessly");
+    auto fpregs = proc->get_fp_registers();
+
+    REQUIRE(fpregs.mxcsr == 0x1f80);
 }
