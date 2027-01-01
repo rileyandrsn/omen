@@ -12,18 +12,44 @@
 #include <libomen/register.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <csignal>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/user.h>
+#include <system_error>
 #include <unistd.h>
 #include <vector>
 
 
 namespace {
+
+    /**
+     * @brief The first word of a command, split into its name and format.
+     *
+     * Both parts refer to the original text, so they can't outlive it.
+     */
+    struct command_word {
+        std::string_view name; ///< Name of the command, such as `p` in `p/x`.
+        std::string_view format; ///< Text after the `/`, or empty if there is none.
+    };
+
+
+    /**
+     * @brief A value that the user typed or named in a command.
+     */
+    struct value {
+        std::uint64_t bits; ///< The value itself. Bits above its width are 0.
+        unsigned int width; ///< Width of the value in bits.
+    };
+
 
     /**
      * @brief Retrieves the abbreviated name of a signal.
@@ -112,6 +138,119 @@ namespace {
 
 
     /**
+     * @brief Turns text typed by the user into the value it stands for.
+     *
+     * @details Accepts a register, such as `$rax`, or a whole number. As in GDB,
+     *          numbers are decimal unless they start with `0x` (hexadecimal) or
+     *          `0` (octal), and are 32 bits wide unless they need 64.
+     *
+     * @param[in] regs Snapshot of the general-purpose registers.
+     * @param[in] text Text to evaluate.
+     *
+     * @return The value and its width.
+     * @retval std::nullopt The text isn't a known register or a valid number.
+     */
+    std::optional<value> evaluate(const user_regs_struct& regs, std::string_view text)
+    {
+        if (text.empty())
+            return std::nullopt;
+
+        if (text.front() == '$') {
+            text.remove_prefix(1);
+
+            if (const auto* info = omen::find_register(text))
+                return value{omen::read_register(regs, *info), info->bits};
+
+            return std::nullopt;
+        }
+
+        const bool negative = text.front() == '-';
+        if (negative)
+            text.remove_prefix(1);
+
+        int base = 10;
+        if (is_prefix("0x", text) || is_prefix("0X", text)) {
+            base = 16;
+            text.remove_prefix(2); // std::from_chars() doesn't accept the `0x`.
+        } else if (is_prefix("0", text)) {
+            base = 8;
+        }
+
+        std::uint64_t number = 0;
+        const char* end = text.data() + text.size();
+        const auto [parsed_to, status] = std::from_chars(text.data(), end, number, base);
+
+        // The whole text must be a number, so that "12abc" isn't read as 12.
+        if (status != std::errc{} || parsed_to != end)
+            return std::nullopt;
+
+        const unsigned int width = number <= std::numeric_limits<std::int32_t>::max() ? 32 : 64;
+
+        if (negative)
+            number = 0 - number;
+
+        if (width == 32)
+            number &= 0xffffffff; // Negating also sets the upper 32 bits.
+
+        return value{number, width};
+    }
+
+
+    /**
+     * @brief Turns a value into text, as GDB's `print` does.
+     *
+     * @param[in] val Value to format.
+     * @param[in] format `x` for hexadecimal, `d` for signed decimal, or `u` for
+     *                   unsigned decimal. Signed decimal if empty.
+     *
+     * @return Text of the value.
+     * @retval std::nullopt The format isn't supported.
+     */
+    std::optional<std::string> format_value(const value& val, std::string_view format)
+    {
+        if (format.empty() || format == "d") {
+            // Move the value's sign bit to bit 63, then shift back to copy it down.
+            const auto unused_bits = 64 - val.width;
+            return std::to_string(static_cast<std::int64_t>(val.bits << unused_bits) >> unused_bits);
+        }
+
+        if (format == "u")
+            return std::to_string(val.bits);
+
+        if (format == "x") {
+            std::ostringstream out;
+            out << "0x" << std::hex << val.bits;
+            return out.str();
+        }
+
+        return std::nullopt;
+    }
+
+
+    /**
+     * @brief Splits the first word of a command into its name and format.
+     *
+     * @param[in] word Word to split, such as `p/x`.
+     *
+     * @return Name and format. The name is empty if nothing comes before the `/`.
+     */
+    command_word parse_command_word(std::string_view word)
+    {
+        command_word cmd_word;
+        cmd_word.name = word;
+        
+        auto idx_of_delimiter = word.find('/');
+
+        if (idx_of_delimiter != std::string_view::npos) {
+            cmd_word.name = word.substr(0, idx_of_delimiter);
+            cmd_word.format = word.substr(idx_of_delimiter+1);
+        }
+
+        return cmd_word;
+    }
+
+
+    /**
      * @brief Resumes the target, and waits until it stops or ends.
      *
      * @details Routine signals are delivered without returning to the prompt.
@@ -138,6 +277,43 @@ namespace {
 
         running_pid = 0;
         print_stop_reason(process, reason);
+    }
+
+
+    /**
+     * @brief Handles `print`, which prints the value of a register or number.
+     *
+     * @param[in] process Process being debugged.
+     * @param[in] format Format to print the value in, or empty for the default.
+     * @param[in] args Words of the whole command. The value is the second.
+     *
+     * @throws omen::error If the registers can't be read.
+     *
+     * @see evaluate()
+     * @see format_value()
+     */
+    void handle_print(const omen::process& process, const std::string_view format, const std::vector<std::string>& args)
+    {
+        if (args.size() < 2) {
+            std::cerr << "Usage: print[/FORMAT] VALUE\n";
+            return;
+        }
+
+        const auto val = evaluate(process.get_registers(), args[1]);
+
+        if (!val) {
+            std::cerr << "Invalid value: " << args[1] << '\n';
+            return;
+        }
+
+        const auto text = format_value(*val, format);
+
+        if (!text) {
+            std::cerr << "Undefined output format \"" << format << "\"\n";
+            return;
+        }
+
+        std::cout << *text << '\n';
     }
 
 
@@ -263,16 +439,23 @@ bool handle_command(std::unique_ptr<omen::process>& process, std::string_view li
     if (args.empty())
         return true;
 
-    const auto command = args[0];
+    const auto command = parse_command_word(args[0]);
+    
+    if (command.name.empty()) {
+        std::cerr << "Unknown command\n";
 
-    if (is_prefix(command, "quit")) {
+    } else if (is_prefix(command.name, "quit")) {
         return false;
 
-    } else if (is_prefix(command, "continue")) {
+    } else if (is_prefix(command.name, "continue")) {
         continue_process(*process);
 
-    } else if (is_prefix(command, "info")) {
+    } else if (is_prefix(command.name, "info")) {
         handle_info(*process, args);
+
+    } else if (is_prefix(command.name, "print")) {
+        handle_print(*process, command.format, args);
+
     } else {
         std::cerr << "Unknown command\n";
     }
