@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <sys/types.h>
+#include <sys/user.h>
 
 
 namespace omen {
@@ -169,6 +170,70 @@ namespace omen {
              * @throws omen::error If waitpid() fails.
              */
             stop_reason wait_on_signal();
+
+
+            /**
+             * @brief Fetches the registers stored in `user_regs_struct` from the tracee.
+             *
+             * Uses `PTRACE_GETREGS` to copy the tracee's general-purpose registers and returns
+             * the corresponding struct.
+             *
+             * @return The `user_regs_struct` containing the register values fetched from the tracee.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to fetch the tracee's registers.
+             */
+            user_regs_struct get_registers() const;
+
+
+            /**
+             * @brief Fetches the registers stored in `user_fpregs_struct` from the tracee.
+             *
+             * Uses `PTRACE_GETFPREGS` to copy the tracee's floating-point registers and returns
+             * the corresponding struct.
+             *
+             * @return The `user_fpregs_struct` containing the register values fetched from the tracee.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to fetch the tracee's registers.
+             */
+            user_fpregs_struct get_fp_registers() const;
+
+
+            /**
+             * @brief Sets the tracee's general-purpose register values.
+             *
+             * Uses `PTRACE_SETREGS` to set the value of the tracee's registers 
+             * specified in `user_regs_struct` to those in @p regs.
+             *
+             * @param[in] regs Register values to write.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to set the tracee's registers.
+             *
+             * @note Writes every register, so start from a recent get_registers() snapshot.
+             */
+            void set_registers(const user_regs_struct& regs); 
+
+
+            /**
+             * @brief Sets the tracee's floating-point register values.
+             *
+             * Uses `PTRACE_SETFPREGS` to set the value of the tracee's registers 
+             * specified in `user_fpregs_struct` to those in @p fpregs.
+             *
+             * @param[in] fpregs Register values to write.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to set the tracee's registers.
+             *
+             * @note Writes every register, so start from a recent get_fp_registers() snapshot.
+             */
+            void set_fp_registers(const user_fpregs_struct& fpregs); 
 
             
             /**
