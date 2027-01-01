@@ -1,4 +1,4 @@
-add_executable(omen omen.cpp)
+add_executable(omen omen.cpp commands.cpp interrupt.cpp)
 
 target_link_libraries(omen PRIVATE omen::libomen PkgConfig::libedit)
 
