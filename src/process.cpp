@@ -225,3 +225,15 @@ user_regs_struct omen::process::get_registers() const
 
     return regs;
 }
+
+
+user_fpregs_struct omen::process::get_fp_registers() const
+{
+    user_fpregs_struct fpregs;
+
+    if (ptrace(PTRACE_GETFPREGS, pid_, nullptr, &fpregs) < 0) {
+        error::send_errno("Unable to fetch floating-point registers");
+    }
+
+    return fpregs;
+}

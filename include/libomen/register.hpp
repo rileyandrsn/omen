@@ -4,14 +4,15 @@
  * @brief Defines the names of the x86-64 registers and where
  *        to find their values.
  *
- * Declares register_info (a register's name, its field in
- * `user_regs_struct`, and which bits of that field it covers), and
- * registers, the table of all 27 registers and their 52 subregisters.
+ * Declares register_info and fp_register_info, which describe where a
+ * register's value is stored, and the registers and fp_registers tables,
+ * which list every register OMEN can read.
  */
 
 #ifndef OMEN_REGISTER_HPP
 #define OMEN_REGISTER_HPP
 
+#include <cstddef>
 #include <iterator>
 #include <string_view>
 #include <sys/user.h>
@@ -35,6 +36,22 @@ namespace omen {
         unsigned long long user_regs_struct::*field; ///< Which field of `user_regs_struct` it refers to.
         unsigned int bits; ///< Width of the register in bits.
         unsigned int shift; ///< Position of its lowest bit within the field.
+    };
+
+
+    /**
+     * @brief Describes a single floating-point register.
+     *
+     * Pairs a register's name with its offset in `user_fpregs_struct`, and
+     * the width of the register in bits.
+     *
+     * @see omen::process::get_fp_registers()
+     */
+    struct fp_register_info {
+        std::string_view reg_name; ///< The name of the register to display.
+        std::size_t byte_offset; ///< Bytes from the start of `user_fpregs_struct`.
+        unsigned int bits; ///< Width of the register in bits.
+
     };
 
 
@@ -80,41 +97,49 @@ namespace omen {
         {"r8d", &user_regs_struct::r8, 32, 0},
         {"r8w", &user_regs_struct::r8, 16, 0},
         {"r8b", &user_regs_struct::r8, 8, 0},
+        {"r8l", &user_regs_struct::r8, 8, 0}, // Alias for `r8b`.
 
         {"r9", &user_regs_struct::r9, 64, 0},
         {"r9d", &user_regs_struct::r9, 32, 0},
         {"r9w", &user_regs_struct::r9, 16, 0},
         {"r9b", &user_regs_struct::r9, 8, 0},
+        {"r9l", &user_regs_struct::r9, 8, 0}, // Alias for `r9b`.
 
         {"r10", &user_regs_struct::r10, 64, 0},
         {"r10d", &user_regs_struct::r10, 32, 0},
         {"r10w", &user_regs_struct::r10, 16, 0},
         {"r10b", &user_regs_struct::r10, 8, 0},
+        {"r10l", &user_regs_struct::r10, 8, 0}, // Alias for `r10b`.
 
         {"r11", &user_regs_struct::r11, 64, 0},
         {"r11d", &user_regs_struct::r11, 32, 0},
         {"r11w", &user_regs_struct::r11, 16, 0},
         {"r11b", &user_regs_struct::r11, 8, 0},
+        {"r11l", &user_regs_struct::r11, 8, 0}, // Alias for `r11b`.
 
         {"r12", &user_regs_struct::r12, 64, 0},
         {"r12d", &user_regs_struct::r12, 32, 0},
         {"r12w", &user_regs_struct::r12, 16, 0},
         {"r12b", &user_regs_struct::r12, 8, 0},
+        {"r12l", &user_regs_struct::r12, 8, 0}, // Alias for `r12b`.
 
         {"r13", &user_regs_struct::r13, 64, 0},
         {"r13d", &user_regs_struct::r13, 32, 0},
         {"r13w", &user_regs_struct::r13, 16, 0},
         {"r13b", &user_regs_struct::r13, 8, 0},
+        {"r13l", &user_regs_struct::r13, 8, 0}, // Alias for `r13b`.
 
         {"r14", &user_regs_struct::r14, 64, 0},
         {"r14d", &user_regs_struct::r14, 32, 0},
         {"r14w", &user_regs_struct::r14, 16, 0},
         {"r14b", &user_regs_struct::r14, 8, 0},
+        {"r14l", &user_regs_struct::r14, 8, 0}, // Alias for `r14b`.
 
         {"r15", &user_regs_struct::r15, 64, 0},
         {"r15d", &user_regs_struct::r15, 32, 0},
         {"r15w", &user_regs_struct::r15, 16, 0},
         {"r15b", &user_regs_struct::r15, 8, 0},
+        {"r15l", &user_regs_struct::r15, 8, 0}, // Alias for `r15b`.
 
         {"rbx", &user_regs_struct::rbx, 64, 0},
         {"ebx", &user_regs_struct::rbx, 32, 0},
@@ -129,7 +154,7 @@ namespace omen {
 
         {"rsp", &user_regs_struct::rsp, 64, 0}, // Stack pointer register.
         {"esp", &user_regs_struct::rsp, 32, 0},
-        {"sp", &user_regs_struct::rsp, 16, 0},
+        {"sp", &user_regs_struct::rsp, 64, 0}, // Alias for `rsp`, as in GDB.
         {"spl", &user_regs_struct::rsp, 8, 0},
 
         // Instruction pointer and flags.
@@ -140,6 +165,7 @@ namespace omen {
 
         {"rflags", &user_regs_struct::eflags, 64, 0}, // CPU flags register.
         {"eflags", &user_regs_struct::eflags, 32, 0},
+        {"ps", &user_regs_struct::eflags, 32, 0}, // Alias for `eflags`.
         {"flags", &user_regs_struct::eflags, 16, 0},
 
         // Segment registers.
@@ -156,7 +182,69 @@ namespace omen {
         {"orig_rax", &user_regs_struct::orig_rax, 64, 0},
     };
 
-    static_assert(std::size(registers) == 84);
+    static_assert(std::size(registers) == 93);
+
+
+    /**
+     * @brief Floating-point and vector registers stored in `user_fpregs_struct`.
+     *
+     * @note Each `st` register is 80 bits wide, but is stored in a 16-byte slot.
+     *       `fcw`, `fsw`, `fip`, and `fdp` use the `cwd`, `swd`, `rip`, and `rdp`
+     *       fields, which are Linux's names for them.
+     */
+    inline constexpr fp_register_info fp_registers[] = {
+
+        // ST0-ST7: eight 80-bit x87 registers.
+        {"st0", offsetof(user_fpregs_struct, st_space) + 16 * 0, 80},
+        {"st1", offsetof(user_fpregs_struct, st_space) + 16 * 1, 80},
+        {"st2", offsetof(user_fpregs_struct, st_space) + 16 * 2, 80},
+        {"st3", offsetof(user_fpregs_struct, st_space) + 16 * 3, 80},
+        {"st4", offsetof(user_fpregs_struct, st_space) + 16 * 4, 80},
+        {"st5", offsetof(user_fpregs_struct, st_space) + 16 * 5, 80},
+        {"st6", offsetof(user_fpregs_struct, st_space) + 16 * 6, 80},
+        {"st7", offsetof(user_fpregs_struct, st_space) + 16 * 7, 80},
+
+        // XMM0-XMM15: sixteen 128-bit SSE registers.
+        {"xmm0", offsetof(user_fpregs_struct, xmm_space) + 16 * 0, 128},
+        {"xmm1", offsetof(user_fpregs_struct, xmm_space) + 16 * 1, 128},
+        {"xmm2", offsetof(user_fpregs_struct, xmm_space) + 16 * 2, 128},
+        {"xmm3", offsetof(user_fpregs_struct, xmm_space) + 16 * 3, 128},
+        {"xmm4", offsetof(user_fpregs_struct, xmm_space) + 16 * 4, 128},
+        {"xmm5", offsetof(user_fpregs_struct, xmm_space) + 16 * 5, 128},
+        {"xmm6", offsetof(user_fpregs_struct, xmm_space) + 16 * 6, 128},
+        {"xmm7", offsetof(user_fpregs_struct, xmm_space) + 16 * 7, 128},
+        {"xmm8", offsetof(user_fpregs_struct, xmm_space) + 16 * 8, 128},
+        {"xmm9", offsetof(user_fpregs_struct, xmm_space) + 16 * 9, 128},
+        {"xmm10", offsetof(user_fpregs_struct, xmm_space) + 16 * 10, 128},
+        {"xmm11", offsetof(user_fpregs_struct, xmm_space) + 16 * 11, 128},
+        {"xmm12", offsetof(user_fpregs_struct, xmm_space) + 16 * 12, 128},
+        {"xmm13", offsetof(user_fpregs_struct, xmm_space) + 16 * 13, 128},
+        {"xmm14", offsetof(user_fpregs_struct, xmm_space) + 16 * 14, 128},
+        {"xmm15", offsetof(user_fpregs_struct, xmm_space) + 16 * 15, 128},
+
+        // SSE control and status register.
+        {"mxcsr", offsetof(user_fpregs_struct, mxcsr), 32},
+
+        // x87 control and status registers.
+        {"fcw", offsetof(user_fpregs_struct, cwd), 16}, // Control word.
+        {"fctrl", offsetof(user_fpregs_struct, cwd), 16}, // Alias for `fcw`.
+
+        {"fsw", offsetof(user_fpregs_struct, swd), 16}, // Status word.
+        {"fstat", offsetof(user_fpregs_struct, swd), 16}, // Alias for `fsw`.
+
+        {"ftw", offsetof(user_fpregs_struct, ftw), 16}, // Tag word, one bit per register in use.
+        {"fop", offsetof(user_fpregs_struct, fop), 16}, // Opcode of the last x87 instruction.
+
+        {"fip", offsetof(user_fpregs_struct, rip), 64}, // Address of the last x87 instruction.
+        {"fioff", offsetof(user_fpregs_struct, rip), 32}, // Low half of `fip`.
+        {"fiseg", offsetof(user_fpregs_struct, rip) + 4, 32}, // High half of `fip`.
+
+        {"fdp", offsetof(user_fpregs_struct, rdp), 64}, // Address of its memory operand.
+        {"fooff", offsetof(user_fpregs_struct, rdp), 32}, // Low half of `fdp`.
+        {"foseg", offsetof(user_fpregs_struct, rdp) + 4, 32}, // High half of `fdp`.
+    };
+
+    static_assert(std::size(fp_registers) == 37);
 }
 
 
