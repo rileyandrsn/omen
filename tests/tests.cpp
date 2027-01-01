@@ -345,6 +345,34 @@ TEST_CASE("process::get_fp_registers success", "[process]") {
 
 
 /**
+ * @brief Registers should be able to be changed in a process.
+ *
+ * @test Launches a process, writes new values to `rax` and `r15`, then fetches
+ *       the registers again and tests that both changed, and that `rip` and
+ *       `rsp` didn't.
+ *
+ * @see omen::process::launch()
+ * @see omen::process::get_registers()
+ * @see omen::process::set_registers()
+ */
+TEST_CASE("process::set_registers success", "[process]") {
+    auto proc = process::launch("targets/run_endlessly");
+    const auto original = proc->get_registers();
+
+    auto regs = original;
+    regs.rax = 0x1122334455667788;
+    regs.r15 = 0x99;
+    proc->set_registers(regs);
+
+    const auto updated = proc->get_registers();
+    REQUIRE(updated.rax == 0x1122334455667788);
+    REQUIRE(updated.r15 == 0x99);
+    REQUIRE(updated.rip == original.rip);
+    REQUIRE(updated.rsp == original.rsp);
+}
+
+
+/**
  * @brief Registers should be found by name in their own table.
  *
  * @test Tests that each lookup function finds its own registers, and returns
