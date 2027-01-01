@@ -237,3 +237,11 @@ user_fpregs_struct omen::process::get_fp_registers() const
 
     return fpregs;
 }
+
+
+void omen::process::set_registers(const user_regs_struct& regs)
+{
+    if (ptrace(PTRACE_SETREGS, pid_, nullptr, &regs) < 0) {
+        error::send_errno("Unable to set registers");
+    }
+}

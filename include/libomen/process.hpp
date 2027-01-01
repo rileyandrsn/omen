@@ -201,6 +201,23 @@ namespace omen {
              */
             user_fpregs_struct get_fp_registers() const;
 
+
+            /**
+             * @brief Sets the tracee's general-purpose register values.
+             *
+             * Uses `PTRACE_SETREGS` to set the value of the tracee's registers 
+             * specified in `user_regs_struct` to those in @p regs.
+             *
+             * @param[in] regs Register values to write.
+             *
+             * @pre The process is in a ptrace-stop.
+             *
+             * @throws omen::error If ptrace is unable to set the tracee's registers.
+             *
+             * @note Writes every register, so start from a recent get_registers() snapshot.
+             */
+            void set_registers(const user_regs_struct& regs); 
+
             
             /**
              * @brief Retrieves the associated process's identifier.
