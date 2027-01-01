@@ -13,7 +13,7 @@
 #include <sys/user.h>
 
 
-const omen::register_info* omen::find_register(std::string_view name)
+const omen::register_info* omen::find_register(const std::string_view name)
 {
     for (const omen::register_info& reg : omen::registers) {
         if (reg.reg_name == name)
@@ -24,7 +24,7 @@ const omen::register_info* omen::find_register(std::string_view name)
 }
 
 
-const omen::fp_register_info* omen::find_fp_register(std::string_view name)
+const omen::fp_register_info* omen::find_fp_register(const std::string_view name)
 {
     for (const omen::fp_register_info& fpreg : omen::fp_registers) {
         if (fpreg.reg_name == name)
@@ -55,4 +55,18 @@ std::array<std::byte, 16> omen::read_fp_register(const user_fpregs_struct& fpreg
     std::memcpy(value.data(), start, fpinfo.bits / 8);
 
     return value;
+}
+
+
+void omen::write_register(user_regs_struct& regs, const omen::register_info& info, const std::uint64_t value)
+{
+    auto* dest = reinterpret_cast<std::byte*>(&(regs.*info.field)) + (info.shift / 8);
+    std::memcpy(dest, &value, info.bits / 8);
+}
+
+
+void omen::write_fp_register(user_fpregs_struct& fpregs, const omen::fp_register_info& fpinfo, const std::array<std::byte, 16>& value)
+{
+    auto* dest = reinterpret_cast<std::byte*>(&fpregs) + fpinfo.byte_offset;
+    std::memcpy(dest, value.data(), fpinfo.bits / 8);
 }

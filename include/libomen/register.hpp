@@ -295,6 +295,38 @@ namespace omen {
      * @return The register's raw bytes, lowest byte first. Unused bytes are 0.
      */
     std::array<std::byte, 16> read_fp_register(const user_fpregs_struct& fpregs, const fp_register_info& fpinfo);
+
+
+    /**
+     * @brief Writes a register's value to a snapshot.
+     *
+     * @param[in,out] regs Snapshot of the general-purpose registers.
+     * @param[in] info The register's entry in the `registers` table.
+     * @param[in] value The value the register should be set to. Bits that
+     *                  don't fit in the register are ignored.
+     *
+     * @note Only changes the snapshot. Use omen::process::set_registers() to
+     *       send it to the process.
+     *
+     * @see omen::process::set_registers()
+     */
+    void write_register(user_regs_struct& regs, const register_info& info, std::uint64_t value);
+    
+
+    /**
+     * @brief Writes a floating-point register's value to a snapshot.
+     *
+     * @param[in,out] fpregs Snapshot of the floating-point registers.
+     * @param[in] fpinfo The register's entry in the `fp_registers` table.
+     * @param[in] value The value the register should be set to. Bits that
+     *                  don't fit in the register are ignored.
+     *
+     * @note Only changes the snapshot. Use omen::process::set_fp_registers() to
+     *       send it to the process.
+     *
+     * @see omen::process::set_fp_registers()
+     */
+    void write_fp_register(user_fpregs_struct& fpregs, const fp_register_info& fpinfo, const std::array<std::byte, 16>& value);
 }
 
 
