@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <string>
 #include <string_view>
 #include <sys/user.h>
 
@@ -250,6 +251,114 @@ namespace omen {
 
 
     /**
+     * @brief Names a set of registers that are displayed together.
+     *
+     * Holds only the names of its members, because they can come from both
+     * the `registers` and `fp_registers` tables.
+     */
+    struct register_group {
+        std::string_view group_name; ///< Name of the group, such as "general".
+        const std::string_view* members; ///< First name in the group's list.
+        std::size_t member_count; ///< Number of names in the list.
+    };
+
+
+    /**
+     * @brief Names of the registers in the `general` group, in GDB's order.
+     *
+     * @note GDB also includes `k0`-`k7`, which OMEN can't read yet.
+     */
+    inline constexpr std::string_view general_register_group[] = {
+        "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
+        "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+        "rip", "eflags", "cs", "ss", "ds", "es", "fs", "gs",
+        "fs_base", "gs_base",
+    };
+
+    static_assert(std::size(general_register_group) == 26);
+
+
+    /**
+     * @brief Names of the registers in the `float` group, in GDB's order.
+     *
+     * @note GDB also includes `ftag`, which OMEN doesn't support yet.
+     */
+    inline constexpr std::string_view float_register_group[] = {
+        "st0", "st1", "st2", "st3", "st4", "st5", "st6", "st7",
+        "fctrl", "fstat", "fiseg", "fioff", "foseg", "fooff", "fop",
+    };
+
+    static_assert(std::size(float_register_group) == 15);
+
+
+    /**
+     * @brief Names of the registers in the `system` group.
+     */
+    inline constexpr std::string_view system_register_group[] = {
+        "orig_rax",
+    };
+
+    static_assert(std::size(system_register_group) == 1);
+
+
+    /**
+     * @brief Names of the registers in the `vector` and `sse` groups, in GDB's order.
+     *
+     * @note On CPUs with AVX, GDB's `vector` group has the wider `ymm` or `zmm`
+     *       registers instead of `xmm`. OMEN can't read those yet.
+     */
+    inline constexpr std::string_view vector_register_group[] = {
+        "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+        "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15",
+        "mxcsr",
+    };
+
+    static_assert(std::size(vector_register_group) == 17);
+
+
+    /**
+     * @brief Names of the registers in the `all` group, in GDB's order.
+     *
+     * @details Contains the `general`, `float`, and `vector` groups, but not
+     *          `system`. GDB puts `fs_base` and `gs_base` last.
+     */
+    inline constexpr std::string_view all_register_group[] = {
+        "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
+        "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+        "rip", "eflags", "cs", "ss", "ds", "es", "fs", "gs",
+
+        "st0", "st1", "st2", "st3", "st4", "st5", "st6", "st7",
+        "fctrl", "fstat", "fiseg", "fioff", "foseg", "fooff", "fop",
+
+        "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+        "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15",
+        "mxcsr",
+
+        "fs_base", "gs_base",
+    };
+
+    static_assert(std::size(all_register_group)
+        == std::size(general_register_group)
+         + std::size(float_register_group)
+         + std::size(vector_register_group));
+
+
+    /**
+     * @brief Every register group OMEN can display, with GDB's names.
+     */
+    inline constexpr register_group register_groups[] = {
+        {"general", general_register_group, std::size(general_register_group)},
+        {"float", float_register_group, std::size(float_register_group)},
+        {"system", system_register_group, std::size(system_register_group)},
+        {"vector", vector_register_group, std::size(vector_register_group)},
+        {"all", all_register_group, std::size(all_register_group)},
+        {"sse", vector_register_group, std::size(vector_register_group)}, // Same registers as `vector`.
+    };
+
+    static_assert(std::size(register_groups) == 6);
+
+
+    /**
      * @brief Finds a register in the `registers` table by name.
      *
      * @param[in] name Name of the register, such as "rax". Case-sensitive.
@@ -273,6 +382,19 @@ namespace omen {
      * @note General-purpose registers are in `registers`, which this doesn't search.
      */
     const fp_register_info* find_fp_register(std::string_view name);
+
+
+    /**
+     * @brief Finds a register group in the `register_groups` table by name.
+     *
+     * @param[in] name Name of the register group, such as "general". Case-sensitive.
+     *
+     * @return Pointer to the register group's entry in the table.
+     * @retval nullptr No register group has that name.
+     *
+     * @note Register groups use GDB-style naming, such as "float".
+     */
+    const register_group* find_register_group(std::string_view name);
 
 
     /**
@@ -327,6 +449,38 @@ namespace omen {
      * @see omen::process::set_fp_registers()
      */
     void write_fp_register(user_fpregs_struct& fpregs, const fp_register_info& fpinfo, const std::array<std::byte, 16>& value);
+
+
+    /**
+     * @brief Formats a register's name and value as GDB's `info registers` does.
+     *
+     * @details Shows the value in hexadecimal, then as a signed decimal.
+     *          `rip`, `rsp`, and `rbp` hold addresses, so they repeat the
+     *          hexadecimal value instead. `eflags` lists the flags that are set.
+     *
+     * @param[in] regs Snapshot of the general-purpose registers.
+     * @param[in] info The register's entry in the `registers` table.
+     *
+     * @return One line of text, without a newline.
+     */
+    std::string format_register(const user_regs_struct& regs, const register_info& info);
+
+
+    /**
+     * @brief Formats a floating-point register's name and value as GDB's
+     *        `info registers` does.
+     *
+     * @details Shows `st` registers as a decimal number and their raw bits,
+     *          `xmm` registers as every type of element they can hold, and
+     *          `mxcsr` as the flags that are set. The others are shown in
+     *          hexadecimal, then decimal.
+     *
+     * @param[in] fpregs Snapshot of the floating-point registers.
+     * @param[in] info The register's entry in the `fp_registers` table.
+     *
+     * @return One line of text, without a newline.
+     */
+    std::string format_fp_register(const user_fpregs_struct& fpregs, const fp_register_info& info);
 }
 
 
