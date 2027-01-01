@@ -197,6 +197,21 @@ namespace {
 
 
     /**
+     * @brief Widens a value to 64 bits, keeping its sign.
+     *
+     * @param[in] val Value to widen.
+     *
+     * @return The value as a signed number, such as -1 for an 8-bit `0xff`.
+     */
+    std::int64_t sign_extend(const value& val)
+    {
+        // Move the value's sign bit to bit 63, then shift back to copy it down.
+        const auto unused_bits = 64 - val.width;
+        return static_cast<std::int64_t>(val.bits << unused_bits) >> unused_bits;
+    }
+
+
+    /**
      * @brief Turns a value into text, as GDB's `print` does.
      *
      * @param[in] val Value to format.
@@ -208,11 +223,8 @@ namespace {
      */
     std::optional<std::string> format_value(const value& val, std::string_view format)
     {
-        if (format.empty() || format == "d") {
-            // Move the value's sign bit to bit 63, then shift back to copy it down.
-            const auto unused_bits = 64 - val.width;
-            return std::to_string(static_cast<std::int64_t>(val.bits << unused_bits) >> unused_bits);
-        }
+        if (format.empty() || format == "d")
+            return std::to_string(sign_extend(val));
 
         if (format == "u")
             return std::to_string(val.bits);
@@ -314,6 +326,60 @@ namespace {
         }
 
         std::cout << *text << '\n';
+    }
+
+
+    /**
+     * @brief Handles `set`, which changes the value of a register.
+     *
+     * @details Spaces around the `=` are optional. The new value can be a number
+     *          or another register.
+     *
+     * @param[in,out] process Process being debugged.
+     * @param[in] line The whole command, such as `set $rax = 5`.
+     *
+     * @throws omen::error If the registers can't be read or written.
+     *
+     * @see evaluate()
+     */
+    void handle_set(omen::process& process, const std::string_view line)
+    {
+        constexpr auto usage = "Usage: set $REGISTER = VALUE\n";
+        const auto idx_of_equals = line.find('=');
+
+        if (idx_of_equals == std::string_view::npos) {
+            std::cerr << usage;
+            return;
+        }
+
+        const auto left = split(line.substr(0, idx_of_equals), ' '); // "set" and the register.
+        const auto right = split(line.substr(idx_of_equals + 1), ' '); // The new value.
+
+        if (left.size() != 2 || right.size() != 1 || left[1].front() != '$') {
+            std::cerr << usage;
+            return;
+        }
+
+        const auto* info = omen::find_register(left[1].substr(1)); // Skip the `$`.
+
+        if (info == nullptr) {
+            std::cerr << "Invalid register: " << left[1] << '\n';
+            return;
+        }
+
+        auto regs = process.get_registers();
+        const auto val = evaluate(regs, right[0]);
+
+        if (!val) {
+            std::cerr << "Invalid value: " << right[0] << '\n';
+            return;
+        }
+
+        // Without this, setting a 64-bit register to -1 would only fill its lower half.
+        const auto new_value = static_cast<std::uint64_t>(sign_extend(*val));
+
+        omen::write_register(regs, *info, new_value);
+        process.set_registers(regs);
     }
 
 
@@ -455,6 +521,9 @@ bool handle_command(std::unique_ptr<omen::process>& process, std::string_view li
 
     } else if (is_prefix(command.name, "print")) {
         handle_print(*process, command.format, args);
+
+    } else if (is_prefix(command.name, "set")) {
+        handle_set(*process, line);
 
     } else {
         std::cerr << "Unknown command\n";
