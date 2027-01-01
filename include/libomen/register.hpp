@@ -12,7 +12,9 @@
 #ifndef OMEN_REGISTER_HPP
 #define OMEN_REGISTER_HPP
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <string_view>
 #include <sys/user.h>
@@ -245,6 +247,54 @@ namespace omen {
     };
 
     static_assert(std::size(fp_registers) == 37);
+
+
+    /**
+     * @brief Finds a register in the `registers` table by name.
+     *
+     * @param[in] name Name of the register, such as "rax". Case-sensitive.
+     *
+     * @return Pointer to the register's entry in the table.
+     * @retval nullptr No register has that name.
+     * 
+     * @note Floating-point registers are in `fp_registers`, which this doesn't search.
+     */
+    const register_info* find_register(std::string_view name);
+
+
+    /**
+     * @brief Finds a register in the `fp_registers` table by name.
+     *
+     * @param[in] name Name of the register, such as "xmm0". Case-sensitive.
+     *
+     * @return Pointer to the register's entry in the table.
+     * @retval nullptr No register has that name.
+     * 
+     * @note General-purpose registers are in `registers`, which this doesn't search.
+     */
+    const fp_register_info* find_fp_register(std::string_view name);
+
+
+    /**
+     * @brief Reads a register's value from a snapshot.
+     *
+     * @param[in] regs Snapshot of the general-purpose registers.
+     * @param[in] info The register's entry in the `registers` table.
+     *
+     * @return Value held by the register.
+     */
+    std::uint64_t read_register(const user_regs_struct& regs, const register_info& info);
+   
+
+    /**
+     * @brief Reads a floating-point register's value from a snapshot.
+     *
+     * @param[in] fpregs Snapshot of the floating-point registers.
+     * @param[in] fpinfo The register's entry in the `fp_registers` table.
+     *
+     * @return The register's raw bytes, lowest byte first. Unused bytes are 0.
+     */
+    std::array<std::byte, 16> read_fp_register(const user_fpregs_struct& fpregs, const fp_register_info& fpinfo);
 }
 
 
