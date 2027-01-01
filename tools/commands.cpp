@@ -108,6 +108,36 @@ namespace {
 
         return reason.info == SIGCHLD || reason.info == SIGWINCH || reason.info == SIGURG;
     }
+
+
+    /**
+     * @brief Resumes the target, and waits until it stops or ends.
+     *
+     * @details Routine signals are delivered without returning to the prompt.
+     *          Prints why the target stopped or ended.
+     *
+     * @param[in,out] process Process being debugged.
+     *
+     * @throws omen::error If the process can't be resumed or waited for.
+     */
+    void continue_process(omen::process& process)
+    {
+        // The terminal already sends SIGINT to targets in OMEN's process group.
+        shares_terminal = getpgid(process.pid()) == getpgrp();
+        running_pid = process.pid();
+
+        process.resume();
+        auto reason = process.wait_on_signal();
+
+        // Deliver routine signals and resume, instead of returning to the prompt.
+        while (is_routine_stop(reason)) {
+            process.resume();
+            reason = process.wait_on_signal();
+        }
+
+        running_pid = 0;
+        print_stop_reason(process, reason);
+    }
 }
 
 
@@ -131,21 +161,7 @@ bool handle_command(std::unique_ptr<omen::process>& process, std::string_view li
         return false;
 
     } else if (is_prefix(command, "continue")) {
-        // The terminal already sends SIGINT to targets in OMEN's process group.
-        shares_terminal = getpgid(process->pid()) == getpgrp();
-        running_pid = process->pid();
-
-        process->resume();
-        auto reason = process->wait_on_signal();
-
-        // Deliver routine signals and resume, instead of returning to the prompt.
-        while (is_routine_stop(reason)) {
-            process->resume();
-            reason = process->wait_on_signal();
-        }
-
-        running_pid = 0;
-        print_stop_reason(*process, reason);
+        continue_process(*process);
 
     } else {
         std::cerr << "Unknown command\n";
