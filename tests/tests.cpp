@@ -429,6 +429,47 @@ TEST_CASE("find_register and find_fp_register", "[register]") {
 
 
 /**
+ * @brief Finding a register group should return its entry, or nullptr if no
+ *        group has that name.
+ *
+ * @test Looks up every group by name, then tests that names which aren't
+ *       groups, including a register's, aren't found.
+ *
+ * @see omen::find_register_group()
+ */
+TEST_CASE("find_register_group", "[register]") {
+    for (const auto& group : register_groups) {
+        INFO("group: " << group.group_name);
+        REQUIRE(find_register_group(group.group_name) == &group);
+    }
+
+    REQUIRE(find_register_group("banana") == nullptr);
+    REQUIRE(find_register_group("rax") == nullptr);
+    REQUIRE(find_register_group("") == nullptr);
+}
+
+
+/**
+ * @brief Every name in a register group should belong to a register.
+ *
+ * @test Looks up each member of every group in both register tables, to catch
+ *       misspelled names.
+ *
+ * @see omen::register_groups
+ */
+TEST_CASE("register groups only contain known registers", "[register]") {
+    for (const auto& group : register_groups) {
+        for (std::size_t i = 0; i < group.member_count; ++i) {
+            const auto name = group.members[i];
+
+            INFO("group: " << group.group_name << ", register: " << name);
+            REQUIRE((find_register(name) != nullptr || find_fp_register(name) != nullptr));
+        }
+    }
+}
+
+
+/**
  * @brief Reading a register should return only the bits it covers.
  *
  * @test Sets `rax` in a made-up snapshot, then tests the value of `rax`
@@ -540,4 +581,129 @@ TEST_CASE("write_fp_register changes only its own bytes", "[register]") {
     write_fp_register(fpregs, *find_fp_register("mxcsr"), value);
     REQUIRE(fpregs.mxcsr == 0xabababab);
     REQUIRE(fpregs.mxcr_mask == 0xffff);
+}
+
+
+/**
+ * @brief Formatting a register should give the same text as GDB.
+ *
+ * @test Formats registers from a made-up snapshot, then tests the text of a
+ *       positive and a negative value, an address, and the flags.
+ *
+ * @see omen::format_register()
+ */
+TEST_CASE("format_register matches GDB", "[register]") {
+    user_regs_struct regs {};
+
+    const auto format = [&regs](std::string_view name) {
+        return format_register(regs, *find_register(name));
+    };
+
+    regs.rax = 0x1011121314151617;
+    REQUIRE(format("rax") == "rax            0x1011121314151617  1157726452361532951");
+    REQUIRE(format("al") == "al             0x17                23");
+
+    // The sign comes from the register's own top bit, so eax is positive here.
+    regs.rax = 0x7fffffff000000ff;
+    REQUIRE(format("al") == "al             0xff                -1");
+    REQUIRE(format("eax") == "eax            0xff                255");
+
+    regs.rip = 0x5555000010a7;
+    REQUIRE(format("rip") == "rip            0x5555000010a7      0x5555000010a7");
+
+    regs.eflags = 0x246; // Bit 1 is always set, and has no name.
+    REQUIRE(format("eflags") == "eflags         0x246               [ PF ZF IF ]");
+    regs.eflags = 0;
+    REQUIRE(format("eflags") == "eflags         0x0                 [ ]");
+}
+
+
+/**
+ * @brief Formatting an `st` register should give the same text as GDB.
+ *
+ * @test Stores raw 80-bit values in `st0` in a made-up snapshot, then tests the
+ *       text of numbers, infinity, NaN, and bits that aren't a valid value.
+ *
+ * @see omen::format_fp_register()
+ */
+TEST_CASE("format_fp_register formats x87 values", "[register]") {
+    user_fpregs_struct fpregs {};
+
+    const auto format_st0 = [&fpregs](std::uint16_t sign_exponent, std::uint64_t mantissa) {
+        std::memcpy(&fpregs.st_space[0], &mantissa, sizeof(mantissa));
+        std::memcpy(&fpregs.st_space[2], &sign_exponent, sizeof(sign_exponent));
+        return format_fp_register(fpregs, *find_fp_register("st0"));
+    };
+
+    REQUIRE(format_st0(0, 0) == "st0            0                   (raw 0x00000000000000000000)");
+    REQUIRE(format_st0(0xbfff, 0x8000000000000000) == "st0            -1                  (raw 0xbfff8000000000000000)");
+    REQUIRE(format_st0(0x4000, 0xc90fdaa22168c235) == "st0            3.14159265358979323851 (raw 0x4000c90fdaa22168c235)");
+    REQUIRE(format_st0(0xffff, 0x8000000000000000) == "st0            -inf                (raw 0xffff8000000000000000)");
+    REQUIRE(format_st0(0x7fff, 0xc000000000000000) == "st0            nan(0xc000000000000000) (raw 0x7fffc000000000000000)");
+
+    // The top mantissa bit must be set when the exponent isn't 0.
+    REQUIRE(format_st0(0x3fff, 0) == "st0            <invalid float value> (raw 0x3fff0000000000000000)");
+}
+
+
+/**
+ * @brief Formatting an `xmm` register should give the same text as GDB.
+ *
+ * @test Fills `xmm0` in a made-up snapshot, then tests the whole text, and that
+ *       only more than ten equal elements in a row are shortened.
+ *
+ * @see omen::format_fp_register()
+ */
+TEST_CASE("format_fp_register formats vector registers", "[register]") {
+    user_fpregs_struct fpregs {};
+
+    // Sets the first `count` bytes to 0xff, and the rest to 0x01.
+    const auto format_xmm0 = [&fpregs](std::size_t count) {
+        std::array<std::byte, 16> value {};
+        value.fill(std::byte {0x01});
+        std::memset(value.data(), 0xff, count);
+
+        const auto& xmm0 = *find_fp_register("xmm0");
+        write_fp_register(fpregs, xmm0, value);
+        return format_fp_register(fpregs, xmm0);
+    };
+
+    REQUIRE(format_xmm0(8) ==
+        "xmm0           {"
+        "v8_bfloat16 = {0xffff, 0xffff, 0xffff, 0xffff, 0x101, 0x101, 0x101, 0x101}, "
+        "v8_half = {0xffff, 0xffff, 0xffff, 0xffff, 0x101, 0x101, 0x101, 0x101}, "
+        "v4_float = {0xffffffff, 0xffffffff, 0x1010101, 0x1010101}, "
+        "v2_double = {0xffffffffffffffff, 0x101010101010101}, "
+        "v16_int8 = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1}, "
+        "v8_int16 = {0xffff, 0xffff, 0xffff, 0xffff, 0x101, 0x101, 0x101, 0x101}, "
+        "v4_int32 = {0xffffffff, 0xffffffff, 0x1010101, 0x1010101}, "
+        "v2_int64 = {0xffffffffffffffff, 0x101010101010101}, "
+        "uint128 = 0x101010101010101ffffffffffffffff}");
+
+    REQUIRE(format_xmm0(10).find("repeats") == std::string::npos);
+    REQUIRE(format_xmm0(11).find("v16_int8 = {0xff <repeats 11 times>, 0x1, 0x1, 0x1, 0x1, 0x1}") != std::string::npos);
+}
+
+
+/**
+ * @brief Formatting a control or status register should give the same text as GDB.
+ *
+ * @test Sets registers in a made-up snapshot, then tests the flags of `mxcsr`,
+ *       and that only 32-bit registers can be negative.
+ *
+ * @see omen::format_fp_register()
+ */
+TEST_CASE("format_fp_register formats control and status registers", "[register]") {
+    user_fpregs_struct fpregs {};
+    fpregs.mxcsr = 0x1f80;
+    fpregs.cwd = 0xffff;
+    fpregs.rip = 0xfffffff0;
+
+    const auto format = [&fpregs](std::string_view name) {
+        return format_fp_register(fpregs, *find_fp_register(name));
+    };
+
+    REQUIRE(format("mxcsr") == "mxcsr          0x1f80              [ IM DM ZM OM UM PM ]");
+    REQUIRE(format("fctrl") == "fctrl          0xffff              65535");
+    REQUIRE(format("fioff") == "fioff          0xfffffff0          -16");
 }
