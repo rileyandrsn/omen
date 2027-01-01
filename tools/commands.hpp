@@ -36,9 +36,11 @@ bool is_prefix(std::string_view str, std::string_view of);
  * @param[in,out] process Process being debugged.
  * @param[in] line Command and its arguments, separated by spaces.
  *
+ * @return false if the user asked to quit, true otherwise.
+ *
  * @throws omen::error If the command fails.
  */
-void handle_command(std::unique_ptr<omen::process>& process, std::string_view line);
+bool handle_command(std::unique_ptr<omen::process>& process, std::string_view line);
 
 
 #endif

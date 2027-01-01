@@ -95,7 +95,7 @@ namespace {
 
 
     /**
-     * @brief Reads and runs commands until the user quits with Ctrl+D.
+     * @brief Reads and runs commands until the user quits with `quit` or Ctrl+D.
      *
      * @details An empty line repeats the last command. If a command fails, its error
      *          is printed and the session continues.
@@ -132,7 +132,8 @@ namespace {
 
             if (!line_str.empty()) {
                 try {
-                    handle_command(process, line_str);
+                    if (!handle_command(process, line_str))
+                        break;
 
                 } catch (const omen::error& err) {
                     std::cout << err.what() << '\n';

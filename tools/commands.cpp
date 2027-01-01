@@ -119,15 +119,18 @@ bool is_prefix(std::string_view str, std::string_view of)
 }
 
 
-void handle_command(std::unique_ptr<omen::process>& process, std::string_view line)
+bool handle_command(std::unique_ptr<omen::process>& process, std::string_view line)
 {
     auto args = split(line, ' ');
     if (args.empty())
-        return;
+        return true;
 
     auto command = args[0];
 
-    if (is_prefix(command, "continue")) {
+    if (is_prefix(command, "quit")) {
+        return false;
+
+    } else if (is_prefix(command, "continue")) {
         // The terminal already sends SIGINT to targets in OMEN's process group.
         shares_terminal = getpgid(process->pid()) == getpgrp();
         running_pid = process->pid();
@@ -142,9 +145,11 @@ void handle_command(std::unique_ptr<omen::process>& process, std::string_view li
         }
 
         running_pid = 0;
-
         print_stop_reason(*process, reason);
+
     } else {
         std::cerr << "Unknown command\n";
     }
+
+    return true;
 }
